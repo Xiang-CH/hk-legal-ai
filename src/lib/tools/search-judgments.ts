@@ -1,5 +1,12 @@
 import { createJudgmentSearchDebug, searchErrorDetails } from "@/lib/judgment-search-debug";
-import { sourceFields, judgmentSourceMetadata, fulltextEnabled, searchFulltext, JUDGMENT_FALLBACK_BUDGET_MS } from "@/lib/judgment-fulltext";
+import {
+	sourceFields,
+	judgmentSourceMetadata,
+	fulltextEnabled,
+	searchFulltext,
+	JUDGMENT_FALLBACK_BUDGET_MS,
+	JUDGMENT_LEXICAL_FALLBACK_BUDGET_MS,
+} from "@/lib/judgment-fulltext";
 import { cjkTokens } from "@/lib/cjk";
 import { tool } from "ai";
 import { z } from "zod";
@@ -47,6 +54,7 @@ export interface JudgmentToolItem {
 
 export const judgmentToolOutputSchema = z.union([
 	z.strictObject({
+		partial: z.literal(true).optional().describe("One judgment source could not be searched. Results may omit relevant judgments."),
 		results: z.array(z.strictObject({
 			...sourceFields,
 			judgmentId: z.number(),
@@ -69,10 +77,14 @@ export type JudgmentToolOutput = z.infer<typeof judgmentToolOutputSchema>;
 
 /** Use lexical full text when available, then preserve summary retrieval if full-text storage or the embedding provider is unavailable. */
 async function fallbackJudgmentOutput(args: SearchJudgmentsInput, debug: ReturnType<typeof createJudgmentSearchDebug>): Promise<JudgmentToolOutput> {
+	let partial: true | undefined;
 	if (fulltextEnabled()) {
-		const hits = await debug.stage("lexical_fallback", () =>
+		const hits = await debug.stage("lexical_fallback", () => withTimeout(
 			searchFulltext(args.query, cjkTokens(args.query), null, resolveLanguageCodes(args.query, args.languageCode ? [args.languageCode] : undefined)),
-		(hits) => ({ hitCount: hits.length })).catch((error: unknown) => {
+			JUDGMENT_LEXICAL_FALLBACK_BUDGET_MS,
+			"judgment lexical fallback",
+		), (hits) => ({ hitCount: hits.length })).catch((error: unknown) => {
+			partial = true;
 			console.error("Judgment lexical full-text search failed; preserving summary fallback", searchErrorDetails(error));
 			return [];
 		});
@@ -87,7 +99,7 @@ async function fallbackJudgmentOutput(args: SearchJudgmentsInput, debug: ReturnT
 	const primaryTerm = fallbackPrimaryTerm(terms);
 	// No usable term to constrain the lookup: return nothing rather than
 	// arbitrary rows the model could cite.
-	if (!primaryTerm) return { results: [] };
+	if (!primaryTerm) return { results: [], partial };
 	const rows = await debug.stage("summary_fallback", () => prisma.judgmentChunk.findMany({
 		where: {
 			...(args.languageCode ? { languageCode: args.languageCode } : {}),
@@ -133,6 +145,7 @@ async function fallbackJudgmentOutput(args: SearchJudgmentsInput, debug: ReturnT
 		}
 	}
 	return {
+		partial,
 		results: rankedRows.map(({ item }) => {
 			const caseSummary = casesByJudgmentId.get(item.judgmentId);
 			return {
@@ -177,9 +190,11 @@ export const createSearchJudgmentsTool = (onDebug?: JudgmentSearchDebugSink) => 
 					if (!args.query.trim()) return { error: "search_judgments: query must not be empty" };
 					return withSearchFallback(async (): Promise<JudgmentToolOutput> => {
 						const embedding = await debug.stage("embedding", () => getEmbeddings(args.query));
+						let partial: true | undefined;
 						const hits = await debug.stage("hybrid_retrieval", () => searchJudgmentChunks(args.query, {
 							embedding,
 							languageCodes: args.languageCode ? [args.languageCode] : undefined,
+							onPartial: () => { partial = true; },
 						}, debug), (hits) => ({ hitCount: hits.length, fulltextHitCount: hits.filter((hit) => hit.contentType === "fulltext").length }));
 						const unique = dedupe(hits, (h: JudgmentChunkHit) => `${h.judgmentId}:${h.documentId ?? "summary"}:${h.chunk_no}`);
 						const ranked = await debug.stage("rerank", () => fuseRerank(args.query, unique, (h) => h.content, RERANK_TOP_JUDGMENT, {
@@ -204,6 +219,7 @@ export const createSearchJudgmentsTool = (onDebug?: JudgmentSearchDebugSink) => 
 							}
 						}
 						return {
+							partial,
 							results: ranked.map(({ item, rerank_score }) => {
 								const caseSummary = casesByJudgmentId.get(item.judgmentId);
 								return {
@@ -235,7 +251,7 @@ export const createSearchJudgmentsTool = (onDebug?: JudgmentSearchDebugSink) => 
 				toolBudgetMs,
 				"search_judgments",
 			);
-			debug.log("end", "results" in output ? { hitCount: output.results.length } : { reason: "invalid_query" });
+			debug.log("end", "results" in output ? { hitCount: output.results.length, partial: output.partial } : { reason: "invalid_query" });
 			return output;
 		} catch (err) {
 			debug.log("error", searchErrorDetails(err));

@@ -23,9 +23,11 @@ const hitSchema = _schema.object({
  ...sourceFields,
 });
 export const JUDGMENT_FALLBACK_BUDGET_MS = 12_000;
+// Keep the last three seconds for the summary lookup, including case metadata.
+export const JUDGMENT_LEXICAL_FALLBACK_BUDGET_MS = JUDGMENT_FALLBACK_BUDGET_MS - 3_000;
 const FULLTEXT_POOL_WAIT_MS = 1_500;
 const LEXICAL_RETURN_BUFFER_MS = 250;
-const LEXICAL_TRANSACTION_TIMEOUT_MS = JUDGMENT_FALLBACK_BUDGET_MS - FULLTEXT_POOL_WAIT_MS - LEXICAL_RETURN_BUFFER_MS;
+const LEXICAL_TRANSACTION_TIMEOUT_MS = JUDGMENT_LEXICAL_FALLBACK_BUDGET_MS - FULLTEXT_POOL_WAIT_MS - LEXICAL_RETURN_BUFFER_MS;
 
 /** Search only active current-generation chunks, combining lexical ranking with an optional caller-supplied embedding. */
 export async function searchFulltext(query: string, tokens: string, embedding: number[] | null, languages: string[]) {

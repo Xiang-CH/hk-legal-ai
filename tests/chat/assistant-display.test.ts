@@ -63,3 +63,23 @@ test("broad search renders partial, failed, and successful empty searches differ
   assert.match(html, /Search failed/);
   assert.match(html, /Completed · 0 results/);
 });
+
+test("direct judgment search shows available hits as partial when one source failed", () => {
+  const html = renderMessage([{
+    type: "tool-search_judgments",
+    state: "output-available",
+    toolCallId: "partial-judgments",
+    input: { query: "landlord" },
+    output: {
+      partial: true,
+      results: [{
+        judgmentId: 1, chunk_no: 0, neutralCitation: null, courtName: null, year: null,
+        caseAct: null, caseTitle: null, parties: null, snippet: "Summary fixture",
+        url: null, rrf_score: 0, rerank_score: null,
+      }],
+    },
+  }]);
+  assert.match(html, /Partial results · 1/);
+  assert.match(html, /0\/1 completed · 1 partial/);
+  assert.doesNotMatch(html, /lucide-check/);
+});

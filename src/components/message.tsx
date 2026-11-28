@@ -154,7 +154,7 @@ function toolState(part: ChatToolPart): { label: string; pending: boolean; faile
         }
       }
       const count = toolResultCount(part);
-      if (part.type === "tool-full_search" && isRecord(output) && output.partial === true) {
+      if ((part.type === "tool-full_search" || part.type === "tool-search_judgments") && isRecord(output) && output.partial === true) {
         return {
           label: count === 0 ? "Search incomplete · 0 results" : `Partial results · ${count ?? 0}`,
           pending: false,
