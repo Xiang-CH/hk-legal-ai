@@ -266,13 +266,12 @@ function SearchProgress({ parts }: { parts: ChatToolPart[] }) {
 
 /** Render reasoning in an accessible disclosure with the current streaming state. */
 function ReasoningCard({ text, isStreaming }: { text: string; isStreaming: boolean }) {
-  // Streaming sets the default until the user chooses an open state.
-  const [userExpanded, setUserExpanded] = React.useState<boolean>();
-  const open = userExpanded ?? isStreaming;
+  // A reasoning group can move in and out of streaming as each part finishes.
+  const [open, setOpen] = React.useState(false);
   return (
     <Collapsible
       open={open}
-      onOpenChange={setUserExpanded}
+      onOpenChange={setOpen}
       className="rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
     >
       <CollapsibleTrigger className="flex w-full items-center gap-2 text-left">
