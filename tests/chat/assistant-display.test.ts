@@ -35,6 +35,28 @@ test("fenced JSON examples and user input remain visible", () => {
   assert.match(renderMessage([{ type: "text", text: callArguments }], "user"), /search-only-marker/);
 });
 
+test("adjacent reasoning stays collapsed as one card between streamed parts", () => {
+  type ReasoningPart = Extract<MyUIMessage["parts"][number], { type: "reasoning" }>;
+  const firstPart: ReasoningPart = { type: "reasoning", text: "First reasoning paragraph", state: "streaming" };
+  const firstDone: ReasoningPart = { ...firstPart, state: "done" };
+  const nextPart: ReasoningPart = { type: "reasoning", text: "Second reasoning paragraph", state: "streaming" };
+  const updates = [
+    { parts: [firstPart], label: "Thinking" },
+    { parts: [firstDone], label: "Reasoning" },
+    { parts: [firstDone, { type: "step-start" }, { ...nextPart, text: "" }], label: "Thinking" },
+    { parts: [firstDone, nextPart], label: "Thinking" },
+    { parts: [firstDone, { ...nextPart, state: "done" }], label: "Reasoning" },
+  ] satisfies { parts: MyUIMessage["parts"]; label: string }[];
+
+  for (const { parts, label } of updates) {
+    const html = renderMessage(parts);
+    assert.equal(html.match(/data-slot="collapsible-trigger"/g)?.length, 1);
+    assert.match(html, /aria-expanded="false"/);
+    assert.doesNotMatch(html, /reasoning paragraph/);
+    assert.ok(html.includes(`>${label}<`));
+  }
+});
+
 test("failed tool output uses a failure icon and is excluded from completed count", () => {
   const html = renderMessage(Array.from({ length: 5 }, (_, i) => ({
     type: "tool-search_legislation" as const,
