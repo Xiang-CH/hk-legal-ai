@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	citationCellText,
 	normalizeCitation,
 	parseCourseCaseColumnMapping,
 	planCourseCaseLoad,
@@ -126,4 +127,21 @@ test("column mapping uses configured headers and reports the sheet headers when 
 	assert.equal(read.rows[0]?.neutralCitation, "[2020] HKCFI 100");
 	const [resolved] = resolveCourseCases(read.rows, catalog);
 	assert.equal(resolved?.status, "matched");
+});
+
+test("newline-separated citations in one cell stay separate until they are matched", async () => {
+	const joined = citationCellText("[2020] HKCFI 100\n[ 2020 ]   HKCFI   100");
+	assert.equal(joined, "[2020] HKCFI 100\n[ 2020 ] HKCFI 100");
+	const ExcelJS = (await import("exceljs")).default;
+	const workbook = new ExcelJS.Workbook();
+	const sheet = workbook.addWorksheet("Fixture");
+	sheet.addRow(["Neutral Citation"]);
+	sheet.getCell("A2").value = "[2020] HKCFI 100\n[ 2020 ]   HKCFI   100";
+	const file = await workbook.xlsx.writeBuffer();
+	const read = await readCourseCaseWorkbook(Buffer.from(file));
+	assert.equal(read.rows[0]?.neutralCitation, "[2020] HKCFI 100\n[ 2020 ] HKCFI 100");
+	const [resolved] = resolveCourseCases(read.rows, catalog);
+	assert.equal(resolved?.status, "matched");
+	if (resolved?.status !== "matched") return;
+	assert.deepEqual(resolved.judgmentIds, [1, 2]);
 });

@@ -372,6 +372,19 @@ function sheetFromMapping(workbook: Workbook, mapping: CourseCaseColumnMapping) 
 	return workbook.getWorksheet(mapping.sheet);
 }
 
+/** Keep line breaks so a cell can hold more than one citation. Collapse spaces inside each line only. */
+export function citationCellText(value: string): string | null {
+	const text = value
+		.replace(/\r\n/g, "\n")
+		.replace(/\r/g, "\n")
+		.replace(/[^\S\n]+/g, " ")
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line.length > 0)
+		.join("\n");
+	return text.length > 0 ? text : null;
+}
+
 /** Read citation cells by the configured headers. Formula cells are not executed. */
 export async function readCourseCaseWorkbook(
 	data: ArrayBuffer | Buffer,
@@ -398,11 +411,7 @@ export async function readCourseCaseWorkbook(
 			if (cell.text.trim()) occupied = true;
 		});
 		if (!occupied) continue;
-		const text = (col: number | undefined) => {
-			if (!col) return null;
-			const value = sheetRow.getCell(col).text.replace(/\s+/g, " ").trim();
-			return value.length > 0 ? value : null;
-		};
+		const text = (col: number | undefined) => (col ? citationCellText(sheetRow.getCell(col).text) : null);
 		rows.push({
 			sourceRow: number,
 			neutralCitation: text(columns.neutralCitation),
