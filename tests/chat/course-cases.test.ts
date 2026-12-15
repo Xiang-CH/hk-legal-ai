@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
 	citationCellText,
+	commitCourseCaseLoad,
+	EMPTY_COURSE_CASE_LIST_MESSAGE,
 	normalizeCitation,
 	parseCourseCaseColumnMapping,
 	planCourseCaseLoad,
@@ -145,3 +147,67 @@ test("newline-separated citations in one cell stay separate until they are match
 	if (resolved?.status !== "matched") return;
 	assert.deepEqual(resolved.judgmentIds, [1, 2]);
 });
+
+// Fixture only. Not an HKU Civil Procedure case.
+async function headerOnlyPlan() {
+	const ExcelJS = (await import("exceljs")).default;
+	const workbook = new ExcelJS.Workbook();
+	const sheet = workbook.addWorksheet("Fixture");
+	sheet.addRow(["Neutral Citation"]);
+	const file = await workbook.xlsx.writeBuffer();
+	const read = await readCourseCaseWorkbook(Buffer.from(file));
+	assert.equal(read.rows.length, 0);
+	return planCourseCaseLoad(resolveCourseCases(read.rows, catalog));
+}
+
+function storedCourseList() {
+	const existing = [{
+		courseCode: "cp",
+		judgmentId: 42,
+		sourceCitation: "[2099] HKTEST 1",
+		matchedBy: "neutral_citation" as const,
+		sourceRow: 2,
+	}];
+	let deleteCalls = 0;
+	const db = {
+		async $transaction(fn: (tx: {
+			courseJudgment: {
+				deleteMany(args: { where: { courseCode: string } }): Promise<unknown>;
+				createMany(args: { data: unknown[] }): Promise<unknown>;
+			};
+		}) => Promise<void>) {
+			await fn({
+				courseJudgment: {
+					async deleteMany() {
+						deleteCalls += 1;
+						existing.splice(0, existing.length);
+					},
+					async createMany() {
+						throw new Error("createMany should not run");
+					},
+				},
+			});
+		},
+	};
+	return { existing, db, deleteCount: () => deleteCalls };
+}
+
+for (const allowPartial of [false, true]) {
+	test(`header-only workbook does not delete the stored course list${allowPartial ? " when --allow-partial is set" : ""}`, async () => {
+		const plan = await headerOnlyPlan();
+		assert.equal(plan.inserts.length, 0);
+		const stored = storedCourseList();
+		await assert.rejects(
+			() => commitCourseCaseLoad(stored.db, "cp", plan, { allowPartial }),
+			new RegExp(EMPTY_COURSE_CASE_LIST_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+		);
+		assert.equal(stored.deleteCount(), 0);
+		assert.deepEqual(stored.existing, [{
+			courseCode: "cp",
+			judgmentId: 42,
+			sourceCitation: "[2099] HKTEST 1",
+			matchedBy: "neutral_citation",
+			sourceRow: 2,
+		}]);
+	});
+}

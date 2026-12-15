@@ -227,7 +227,9 @@ pnpm course:load -- --course cp --file /path/to/Cases.xlsx --mapping /path/to/ma
 The first command is a dry run. It resolves each row by neutral citation, then
 parallel citation, then citation alias, and prints unmatched and ambiguous rows.
 `--apply` replaces that course's rows and refuses to write if any row did not
-resolve uniquely. `--allow-partial` stores the unique matches and still exits 1.
+resolve uniquely. A sheet that resolves to no judgments, including a header-only
+sheet, is refused even with `--allow-partial`, and the stored list is left
+unchanged. `--allow-partial` stores the unique matches and still exits 1.
 A match stores every `Judgment` with the same court, year, and number so language
 variants stay searchable. An empty list matches no cases.
 

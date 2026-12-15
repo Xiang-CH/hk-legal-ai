@@ -304,6 +304,62 @@ export function resolveCourseCases(rows: CourseCaseInputRow[], catalog: Citation
 	return rows.map((row) => resolveCourseCaseRow(row, indexes));
 }
 
+export const EMPTY_COURSE_CASE_LIST_MESSAGE =
+	"Refusing to replace the course case list because the workbook has no judgments to store. Existing course_judgments rows were not changed.";
+
+/** `--apply` must not delete a stored list when the sheet resolves to nothing, even with `--allow-partial`. */
+export function assertCourseCasePlanWritable(plan: CourseCaseLoadPlan): void {
+	if (plan.inserts.length === 0) {
+		throw new Error(EMPTY_COURSE_CASE_LIST_MESSAGE);
+	}
+}
+
+export interface CourseJudgmentWriteClient {
+	deleteMany(args: { where: { courseCode: string } }): Promise<unknown>;
+	createMany(args: {
+		data: Array<{
+			courseCode: string;
+			judgmentId: number;
+			sourceCitation: string;
+			matchedBy: CitationMatchMethod;
+			sourceRow: number;
+		}>;
+	}): Promise<unknown>;
+}
+
+/**
+ * Replace one course's rows. The empty-plan guard runs before the transaction,
+ * so a header-only sheet cannot delete the current list.
+ */
+export async function commitCourseCaseLoad(
+	db: {
+		$transaction(fn: (tx: { courseJudgment: CourseJudgmentWriteClient }) => Promise<void>): Promise<void>;
+	},
+	courseCode: string,
+	plan: CourseCaseLoadPlan,
+	options: { allowPartial: boolean },
+): Promise<void> {
+	const problems = plan.unmatched.length + plan.ambiguous.length;
+	if (problems > 0 && !options.allowPartial) {
+		throw new Error("Refusing to write because some rows are unmatched or ambiguous. Fix the sheet or mapping, or pass --allow-partial to store the unique matches only.");
+	}
+	assertCourseCasePlanWritable(plan);
+	await db.$transaction(async (tx) => {
+		await tx.courseJudgment.deleteMany({ where: { courseCode } });
+		for (let offset = 0; offset < plan.inserts.length; offset += 500) {
+			await tx.courseJudgment.createMany({
+				data: plan.inserts.slice(offset, offset + 500).map((row) => ({
+					courseCode,
+					judgmentId: row.judgmentId,
+					sourceCitation: row.sourceCitation,
+					matchedBy: row.matchedBy,
+					sourceRow: row.sourceRow,
+				})),
+			});
+		}
+	});
+}
+
 export function planCourseCaseLoad(resolutions: CourseCaseResolution[]): CourseCaseLoadPlan {
 	const matched = resolutions.filter((row): row is Extract<CourseCaseResolution, { status: "matched" }> => row.status === "matched");
 	const unmatched = resolutions.filter((row): row is Extract<CourseCaseResolution, { status: "unmatched" }> => row.status === "unmatched");

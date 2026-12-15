@@ -14,8 +14,10 @@
  * Replace the stored list after the migration has been applied:
  *   pnpm course:load -- --course cp --file /path/to/Cases.xlsx --mapping /path/to/mapping.json --apply
  *
- * --apply refuses to write when any row is unmatched or ambiguous.
- * --allow-partial stores the unique matches and still exits 1.
+ * --apply refuses to write when any row is unmatched or ambiguous, and when the
+ * sheet resolves to no judgments. An empty sheet does not delete the stored list.
+ * --allow-partial stores the unique matches and still exits 1. It does not
+ * allow replacing the list with nothing.
  * Point DATABASE_URL at the database you mean to change. This script does not
  * know which database is production.
  */
@@ -25,6 +27,7 @@ import { COURSES, isCourseCode, type CourseCode } from "@/lib/course";
 import {
 	DEFAULT_COURSE_CASE_COLUMN_MAPPING,
 	parseCourseCaseColumnMapping,
+	commitCourseCaseLoad,
 	planCourseCaseLoad,
 	readCourseCaseWorkbook,
 	resolveCourseCases,
@@ -99,23 +102,7 @@ async function main() {
 		if (problems) process.exitCode = 1;
 		return;
 	}
-	if (problems && !allowPartial) {
-		throw new Error("Refusing to write because some rows are unmatched or ambiguous. Fix the sheet or mapping, or pass --allow-partial to store the unique matches only.");
-	}
-	await prisma.$transaction(async (tx) => {
-		await tx.courseJudgment.deleteMany({ where: { courseCode: course } });
-		for (let offset = 0; offset < plan.inserts.length; offset += 500) {
-			await tx.courseJudgment.createMany({
-				data: plan.inserts.slice(offset, offset + 500).map((row) => ({
-					courseCode: course,
-					judgmentId: row.judgmentId,
-					sourceCitation: row.sourceCitation,
-					matchedBy: row.matchedBy,
-					sourceRow: row.sourceRow,
-				})),
-			});
-		}
-	});
+	await commitCourseCaseLoad(prisma, course, plan, { allowPartial });
 	console.log(`Replaced course_judgments for ${course} with ${plan.inserts.length} judgments.`);
 	if (problems) process.exitCode = 1;
 }
