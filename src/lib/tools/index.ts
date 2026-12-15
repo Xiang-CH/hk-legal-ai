@@ -15,19 +15,20 @@ import { createSearchClicTool } from "./search-clic";
 import { createSearchJudgmentsTool } from "./search-judgments";
 import { createSearchLegislationTool } from "./search-legislation";
 import { getOrdinanceSectionTool } from "./get-ordinance-section";
-import { getCaseTool } from "./get-case";
+import { createGetCaseTool } from "./get-case";
 import { createFullSearchTool } from "./full-search";
 import { askQuestionTool } from "./ask-question";
+import { courseScope, type CourseScope } from "@/lib/course";
 
 /** Tool set for the agent loop. Keys are the model-visible names. */
-export function createSearchTools(debug?: JudgmentSearchDebugSink) {
+export function createSearchTools(debug?: JudgmentSearchDebugSink, scope: CourseScope = courseScope("cle")) {
 	return {
 		search_clic: createSearchClicTool(debug),
-		search_judgments: createSearchJudgmentsTool(debug),
+		search_judgments: createSearchJudgmentsTool(debug, scope),
 		search_legislation: createSearchLegislationTool(debug),
 		get_ordinance_section: getOrdinanceSectionTool,
-		get_case: getCaseTool,
-		full_search: createFullSearchTool(debug),
+		get_case: createGetCaseTool(scope),
+		full_search: createFullSearchTool(debug, scope),
 		ask_question: askQuestionTool,
 	};
 }

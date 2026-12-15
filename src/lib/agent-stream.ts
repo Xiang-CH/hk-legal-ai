@@ -4,6 +4,7 @@ import { convertToModelMessages, createUIMessageStream, createUIMessageStreamRes
 import { langfuseSpanProcessor } from "@/instrumentation";
 import { createJudgmentSearchDebug, createSearchRequestTerminal, searchErrorDetails } from "@/lib/judgment-search-debug";
 import { createChatAgent } from "@/lib/chat-agent";
+import { courseScope, type CourseScope } from "@/lib/course";
 import { calculateGpt6LunaCost } from "@/lib/pricing";
 import {
   caseToolOutputSchema,
@@ -308,6 +309,7 @@ export async function createAgenticChatResponse({
   maxSteps,
   abortSignal,
   onTraceComplete,
+  scope = courseScope("cle"),
 }: {
   instructions?: string;
   debugJudgmentSearch?: boolean;
@@ -315,6 +317,7 @@ export async function createAgenticChatResponse({
   maxSteps: number;
   abortSignal?: AbortSignal;
   onTraceComplete: TraceCompletion;
+  scope?: CourseScope;
 }): Promise<Response> {
   let usage = emptyUsage();
   let stepCount = 0;
@@ -332,7 +335,7 @@ export async function createAgenticChatResponse({
   const debug = createJudgmentSearchDebug("agent", debugSink);
   debug.log("request_start");
   const terminal = createSearchRequestTerminal(debug, abortSignal);
-  const agent = createChatAgent(maxSteps, instructions, debugSink);
+  const agent = createChatAgent(maxSteps, instructions, debugSink, scope);
   const result = await (async () => {
     const modelMessages = await convertToModelMessages(messages, { tools: agent.tools });
     return agent.stream({ prompt: modelMessages, abortSignal });

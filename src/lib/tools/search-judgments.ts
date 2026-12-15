@@ -12,6 +12,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { searchJudgmentChunks, resolveLanguageCodes, type JudgmentChunkHit } from "@/lib/pg-search";
+import { caseCourseCode, courseScope, type CourseScope } from "@/lib/course";
 import { getEmbeddings } from "@/lib/clic-api";
 import type { JudgmentSearchDebugSink } from "@/lib/types";
 import {
@@ -76,11 +77,11 @@ export const judgmentToolOutputSchema = z.union([
 export type JudgmentToolOutput = z.infer<typeof judgmentToolOutputSchema>;
 
 /** Use lexical full text when available, then preserve summary retrieval if full-text storage or the embedding provider is unavailable. */
-async function fallbackJudgmentOutput(args: SearchJudgmentsInput, debug: ReturnType<typeof createJudgmentSearchDebug>): Promise<JudgmentToolOutput> {
+async function fallbackJudgmentOutput(args: SearchJudgmentsInput, debug: ReturnType<typeof createJudgmentSearchDebug>, caseCourse?: string): Promise<JudgmentToolOutput> {
 	let partial: true | undefined;
 	if (fulltextEnabled()) {
 		const hits = await debug.stage("lexical_fallback", () => withTimeout(
-			searchFulltext(args.query, cjkTokens(args.query), null, resolveLanguageCodes(args.query, args.languageCode ? [args.languageCode] : undefined)),
+			searchFulltext(args.query, cjkTokens(args.query), null, resolveLanguageCodes(args.query, args.languageCode ? [args.languageCode] : undefined), caseCourse),
 			JUDGMENT_LEXICAL_FALLBACK_BUDGET_MS,
 			"judgment lexical fallback",
 		), (hits) => ({ hitCount: hits.length })).catch((error: unknown) => {
@@ -104,6 +105,7 @@ async function fallbackJudgmentOutput(args: SearchJudgmentsInput, debug: ReturnT
 		where: {
 			...(args.languageCode ? { languageCode: args.languageCode } : {}),
 			...(primaryTerm ? { content: { contains: primaryTerm, mode: "insensitive" } } : {}),
+			...(caseCourse ? { judgment: { courseMemberships: { some: { courseCode: caseCourse } } } } : {}),
 		},
 		select: {
 			judgmentId: true,
@@ -166,10 +168,16 @@ async function fallbackJudgmentOutput(args: SearchJudgmentsInput, debug: ReturnT
 	};
 }
 
+const SEARCH_JUDGMENTS_DESCRIPTION =
+	"Search Hong Kong judgment summaries (Postgres fusion: lexical + vector, RRF). Returns the final top-8 post-rerank chunks with caseAct and caseTitle identifiers for get_case.";
+
 /** search_judgments: T08 judgment fusion top-30 -> dedupe -> T09 rerank -> top-8. */
-export const createSearchJudgmentsTool = (onDebug?: JudgmentSearchDebugSink) => tool({
-	description:
-		"Search Hong Kong judgment summaries (Postgres fusion: lexical + vector, RRF). Returns the final top-8 post-rerank chunks with caseAct and caseTitle identifiers for get_case.",
+export const createSearchJudgmentsTool = (onDebug?: JudgmentSearchDebugSink, scope: CourseScope = courseScope("cle")) => {
+	const courseCode = caseCourseCode(scope);
+	return tool({
+	description: courseCode
+		? `${SEARCH_JUDGMENTS_DESCRIPTION} Only judgments on the prescribed case list for this course are searchable.`
+		: SEARCH_JUDGMENTS_DESCRIPTION,
 	inputSchema: searchJudgmentsInput,
 	outputSchema: judgmentToolOutputSchema,
 	execute: async (args: SearchJudgmentsInput, { toolCallId }): Promise<JudgmentToolOutput> => {
@@ -195,6 +203,7 @@ export const createSearchJudgmentsTool = (onDebug?: JudgmentSearchDebugSink) => 
 							embedding,
 							languageCodes: args.languageCode ? [args.languageCode] : undefined,
 							onPartial: () => { partial = true; },
+							...(courseCode ? { caseCourseCode: courseCode } : {}),
 						}, debug), (hits) => ({ hitCount: hits.length, fulltextHitCount: hits.filter((hit) => hit.contentType === "fulltext").length }));
 						const unique = dedupe(hits, (h: JudgmentChunkHit) => `${h.judgmentId}:${h.documentId ?? "summary"}:${h.chunk_no}`);
 						const ranked = await debug.stage("rerank", () => fuseRerank(args.query, unique, (h) => h.content, RERANK_TOP_JUDGMENT, {
@@ -239,7 +248,7 @@ export const createSearchJudgmentsTool = (onDebug?: JudgmentSearchDebugSink) => 
 								};
 							}),
 						};
-					}, () => fallbackJudgmentOutput(args, debug), "search_judgments", {
+					}, () => fallbackJudgmentOutput(args, debug, courseCode), "search_judgments", {
 						isUsable: (output) => !("results" in output) || output.results.length > 0,
 						fallbackBudgetMs,
 						primaryBudgetMs,
@@ -259,4 +268,5 @@ export const createSearchJudgmentsTool = (onDebug?: JudgmentSearchDebugSink) => 
 		}
 	},
 });
+};
 export const searchJudgmentsTool = createSearchJudgmentsTool();

@@ -16,7 +16,8 @@
     "db:studio": "prisma studio",
     "db:studio:drizzle": "node --env-file=.env --env-file-if-exists=.env.studio scripts/judgments/studio.mjs",
     "upsert-clic": "uvx --with openpyxl --with markdownify python scripts/upsert_clic_selection.py",
-    "test:content-admin": "tsx --test tests/content-admin/content-admin.test.ts"
+    "test:content-admin": "tsx --test tests/content-admin/content-admin.test.ts",
+    "course:load": "tsx --env-file=.env scripts/courses/load-course-cases.ts"
   },
   "dependencies": {
     "@ai-sdk/azure": "4.0.76",

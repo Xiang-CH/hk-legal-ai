@@ -1,0 +1,9 @@
+{
+  "sheet": 1,
+  "headerRow": 1,
+  "columns": {
+    "neutralCitation": ["Neutral Citation", "Neutral citation", "neutral_citation", "NeutralCitation", "Citation"],
+    "parallelCitation": ["Parallel Citation", "Parallel citation", "Reported Citation", "Other Citation", "ParallelCitation"],
+    "citationAlias": ["Citation Alias", "Alias", "Also cited as", "CitationAlias"]
+  }
+}

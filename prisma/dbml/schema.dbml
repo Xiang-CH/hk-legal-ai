@@ -119,6 +119,7 @@ Table Judgment {
   legislationReferences judgment_legislation_references [not null]
   managedLegislationLinks judgment_managed_legislation_links [not null]
   fulltextChunks judgment_fulltext_chunks [not null]
+  courseMemberships course_judgments [not null]
 }
 
 Table ParallelCitations {
@@ -455,6 +456,21 @@ Table content_admin_login_limits {
   resetAt DateTime [not null]
 }
 
+Table course_judgments {
+  id BigInt [pk, increment]
+  courseCode String [not null]
+  judgmentId Int [not null]
+  sourceCitation String [not null]
+  matchedBy String [not null]
+  sourceRow Int [not null]
+  createdAt DateTime [default: `now()`, not null]
+  judgment Judgment [not null]
+
+  indexes {
+    (courseCode, judgmentId) [unique]
+  }
+}
+
 Table ClicPageRelationToClicPage {
   referencingpagesId Int [ref: > ClicPage.id]
   referencedbypagesId Int [ref: > ClicPage.id]
@@ -559,3 +575,5 @@ Ref: judgment_managed_legislation_links.capId > LegislationCap.id [delete: No Ac
 Ref: judgment_managed_legislation_links.sectionId > LegislationSection.id [delete: No Action]
 
 Ref: content_import_chunks.jobId > content_import_jobs.id [delete: Cascade]
+
+Ref: course_judgments.judgmentId > Judgment.id [delete: Cascade]
