@@ -99,9 +99,16 @@ All endpoints live under the mount path (constants in `src/lib/routes.ts`):
 
 - `POST /clic-chat-hkulaw/api/chat` — chat turn (streamed UI message protocol). Body:
   `{messages, maxSteps?, searchDepth?, agenticSearchEnabled?, systemPrompt?, sessionId?, userId?}`.
+  This route is the unrestricted CLE corpus. A course is not read from the body.
+- `POST /clic-chat-hkulaw/api/chat/cp` — the same chat turn with case search limited
+  to the Civil Procedure prescribed list. The route fixes the course; the body
+  cannot turn the filter off.
 - `POST /clic-chat-hkulaw/api/clic/search` — direct CLIC search. Body:
   `{query, language?|language_code?, top?, skip?, filter?}`. Returns `{results, clicPages}`.
-- `GET /clic-chat-hkulaw/c` — starts a new chat and adds its `sessionId` to the URL.
+- `GET /clic-chat-hkulaw/c` — CLE chat. Starts a new chat and adds its `sessionId` to the URL.
+- `GET /clic-chat-hkulaw/cp` — Civil Procedure chat. Same UI, separate history, and
+  case search limited to `course_judgments` where `course_code = 'cp'`. CLIC pages
+  and legislation are not limited. The navbar logo stays on this URL.
   Refreshing `/clic-chat-hkulaw/c?sessionId=<id>` restores that chat's messages and
   draft from this browser. Selecting chats and using Back/Forward updates the
   active session. Unknown or deleted session IDs start a fresh chat. `/chat`
@@ -186,6 +193,7 @@ log to `/tmp` unless overridden):
 | `upsert_clic_selection.py` | `pnpm upsert-clic` — import a CLIC selection spreadsheet |
 | `index-clic-selection.mjs` | Chunk, embed and index only selected English CLIC nids; resumable checkpoint |
 | `smoke-agentic.mjs` | Golden-conversation smoke suite |
+| `courses/load-course-cases.ts` | `pnpm course:load` — resolve a course spreadsheet onto `course_judgments` |
 
 新增 CLIC 页面的完整操作流程见 [add-clic-pages skill](.agents/skills/add-clic-pages/SKILL.md)。
 
@@ -201,6 +209,27 @@ The importer rejects an incomplete ID range before accessing the database.
 The local `CLIC Content List_20260924.xlsx` ends at `2nd_id` 2806 and cannot
 supply this complete batch. After importing, run the chunk, embedding, and
 chunk-load stages before the new pages become searchable.
+
+### Course case lists
+
+Civil Procedure case search reads `course_judgments`. CLE does not. Apply
+`prisma/migrations/20261215000000_course_judgments` on the database you intend
+to change, then load the HKU spreadsheet. Do not point `DATABASE_URL` at
+production unless that load is intended. The spreadsheet's columns are not in
+this repo; copy `scripts/courses/column-mapping.example.json` and set `columns`
+to the real header names. The example names are only guesses.
+
+```bash
+pnpm course:load -- --course cp --file /path/to/Cases.xlsx --mapping /path/to/mapping.json
+pnpm course:load -- --course cp --file /path/to/Cases.xlsx --mapping /path/to/mapping.json --apply
+```
+
+The first command is a dry run. It resolves each row by neutral citation, then
+parallel citation, then citation alias, and prints unmatched and ambiguous rows.
+`--apply` replaces that course's rows and refuses to write if any row did not
+resolve uniquely. `--allow-partial` stores the unique matches and still exits 1.
+A match stores every `Judgment` with the same court, year, and number so language
+variants stay searchable. An empty list matches no cases.
 
 
 ## Smoke tests

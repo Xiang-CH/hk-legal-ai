@@ -7,12 +7,21 @@ export interface ConversationMeta {
   updatedAt: number;
 }
 
-const LIST_KEY = "clic-chat:conversations:v1";
-const ACTIVE_KEY = "clic-chat:active-id:v1";
 export const MAX_CONVERSATIONS = 50;
 const TITLE_MAX_LENGTH = 80;
 
-const msgKey = (id: string) => `clic-chat:messages:${id}:v1`;
+/** CLE keeps the original localStorage keys. Other courses get their own history. */
+export function conversationPrefix(course = "cle"): string {
+  if (course === "cle") return "clic-chat";
+  if (!/^[a-z][a-z0-9-]{0,30}$/.test(course)) {
+    throw new Error(`Unsupported conversation course: ${course}`);
+  }
+  return `clic-chat:${course}`;
+}
+
+const listKey = (course = "cle") => `${conversationPrefix(course)}:conversations:v1`;
+const activeKey = (course = "cle") => `${conversationPrefix(course)}:active-id:v1`;
+const msgKey = (id: string, course = "cle") => `${conversationPrefix(course)}:messages:${id}:v1`;
 
 function isBrowser(): boolean {
   if (typeof window === "undefined") return false;
@@ -49,63 +58,63 @@ export function newConversationId(): string {
 }
 
 /** Sorted newest-first. Returns [] outside the browser. */
-export function loadConversationList(): ConversationMeta[] {
+export function loadConversationList(course = "cle"): ConversationMeta[] {
   if (!isBrowser()) return [];
-  const list = safeParse<ConversationMeta[]>(safeGet(LIST_KEY), []);
+  const list = safeParse<ConversationMeta[]>(safeGet(listKey(course)), []);
   if (!Array.isArray(list)) return [];
   return list
     .filter((c) => c && typeof c.id === "string")
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
-export function saveConversationList(list: ConversationMeta[]): void {
+export function saveConversationList(list: ConversationMeta[], course = "cle"): void {
   if (!isBrowser()) return;
   // Drop message/draft keys of conversations that fall beyond the cap so
   // repeated creation cannot leak stale keys into the store.
   for (const dropped of list.slice(MAX_CONVERSATIONS)) {
-    deleteStoredMessages(dropped.id);
+    deleteStoredMessages(dropped.id, course);
   }
   try {
-    window.localStorage.setItem(LIST_KEY, JSON.stringify(list.slice(0, MAX_CONVERSATIONS)));
+    window.localStorage.setItem(listKey(course), JSON.stringify(list.slice(0, MAX_CONVERSATIONS)));
   } catch {
     // Quota exceeded or unavailable — chat still works in memory.
   }
 }
 
-export function loadActiveId(): string | null {
+export function loadActiveId(course = "cle"): string | null {
   if (!isBrowser()) return null;
-  const id = safeGet(ACTIVE_KEY);
+  const id = safeGet(activeKey(course));
   return id && id.length > 0 ? id : null;
 }
 
-export function saveActiveId(id: string): void {
+export function saveActiveId(id: string, course = "cle"): void {
   if (!isBrowser()) return;
   try {
-    window.localStorage.setItem(ACTIVE_KEY, id);
+    window.localStorage.setItem(activeKey(course), id);
   } catch {
     // ignore
   }
 }
 
-export function loadMessages(id: string): MyUIMessage[] {
+export function loadMessages(id: string, course = "cle"): MyUIMessage[] {
   if (!isBrowser()) return [];
-  const list = safeParse<MyUIMessage[]>(safeGet(msgKey(id)), []);
+  const list = safeParse<MyUIMessage[]>(safeGet(msgKey(id, course)), []);
   return Array.isArray(list) ? list : [];
 }
 
-export function saveMessages(id: string, messages: MyUIMessage[]): void {
+export function saveMessages(id: string, messages: MyUIMessage[], course = "cle"): void {
   if (!isBrowser()) return;
   try {
-    window.localStorage.setItem(msgKey(id), JSON.stringify(messages));
+    window.localStorage.setItem(msgKey(id, course), JSON.stringify(messages));
   } catch {
     // Quota exceeded — keep the session in memory.
   }
 }
 
-export function deleteStoredMessages(id: string): void {
+export function deleteStoredMessages(id: string, course = "cle"): void {
   if (!isBrowser()) return;
   try {
-    window.localStorage.removeItem(msgKey(id));
+    window.localStorage.removeItem(msgKey(id, course));
     window.localStorage.removeItem(`clic-chat:draft:${id}`);
   } catch {
     // ignore

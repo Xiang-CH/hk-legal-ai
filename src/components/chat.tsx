@@ -21,12 +21,19 @@ import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { chatDataSchemas, type MyUIMessage } from "@/lib/types";
 import { createChatTransport } from "@/lib/chat-transport";
+import { applyCourseInstructions, courseChatApi, courseScope, type CourseCode } from "@/lib/course";
 import { searchPrompt } from "@/lib/prompts";
 import { SYSTEM_PROMPT_MAX_CHARS } from "@/lib/chat-settings";
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch";
 
-export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnabled: boolean }) {
+export function Chat({
+  defaultAgenticSearchEnabled,
+  course = "cle",
+}: {
+  defaultAgenticSearchEnabled: boolean;
+  course?: CourseCode;
+}) {
   const chatId = "001";
   const {
     conversations,
@@ -37,7 +44,10 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
     selectConversation,
     deleteConversation,
     touchConversation,
-  } = useConversations();
+  } = useConversations(course);
+  const scope = courseScope(course);
+  const builtInPrompt = applyCourseInstructions(searchPrompt, scope) ?? searchPrompt;
+  const promptStorageKey = course === "cle" ? "clic-chat:system-prompt" : `clic-chat:${course}:system-prompt`;
   // The conversation id doubles as the backend session id, so a resumed
   // conversation continues the same server-side trace.
   const sessionId = activeId ?? "pending";
@@ -48,7 +58,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
   // Dev-panel override of the model's system prompt. Persisted so it survives
   // reloads; only sent when it differs from the built-in default, so prompt
   // changes shipped in a deploy still take effect until the user edits it here.
-  const [systemPrompt, setSystemPrompt] = useLocalStorage("clic-chat:system-prompt", searchPrompt);
+  const [systemPrompt, setSystemPrompt] = useLocalStorage(promptStorageKey, builtInPrompt);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // Collapse the history sidebar on small screens (and keep it in sync on
   // rotation/resize). A mount effect keeps the first client render identical
@@ -66,7 +76,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
   const { isDevMode } = useDevMode();
 
   const judgmentSearchDebug = useRef(false);
-  const [transport] = useState(() => createChatTransport(() => judgmentSearchDebug.current));
+  const [transport] = useState(() => createChatTransport(() => judgmentSearchDebug.current, courseChatApi(course)));
   useEffect(() => {
     const previous: unknown = Reflect.get(window, "debug");
     const commands = {
@@ -107,7 +117,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
     sessionId,
     agenticSearchEnabled,
     ...(systemPrompt.trim() &&
-    systemPrompt !== searchPrompt &&
+    systemPrompt !== builtInPrompt &&
     systemPrompt.length <= SYSTEM_PROMPT_MAX_CHARS
       ? { systemPrompt }
       : {}),
@@ -171,7 +181,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
     messageRefs.current.clear();
     // The input draft is owned by MultimodalInput (per-conversation key);
     // clearing here would wipe the restored draft (parent effects run last).
-    const stored = loadMessages(activeId);
+    const stored = loadMessages(activeId, course);
     baselineCount.current = stored.length;
     // Keep in-flight messages only on the first hydration after mount; later
     // switches always load the selected conversation, even when empty.
@@ -181,7 +191,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
     // messages in this commit still belongs to the previous conversation.
     skipPersist.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationsLoaded, activeId, setMessages]);
+  }, [conversationsLoaded, activeId, setMessages, course]);
 
   // Persist messages to the browser store; refresh title/recency only when
   // the thread actually grew (a new message was submitted in it).
@@ -192,12 +202,12 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
       skipPersist.current = false;
       return;
     }
-    saveMessages(activeId, messages);
+    saveMessages(activeId, messages, course);
     if (messages.length > baselineCount.current) {
       baselineCount.current = messages.length;
       touchConversation(activeId, deriveTitle(messages));
     }
-  }, [messages, activeId, conversationsLoaded, touchConversation]);
+  }, [messages, activeId, conversationsLoaded, touchConversation, course]);
 
   const handleNewConversation = () => {
     if (isBusy) stop();
@@ -341,8 +351,8 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
                 variant="outline"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => setSystemPrompt(searchPrompt)}
-                disabled={systemPrompt === searchPrompt}
+                onClick={() => setSystemPrompt(builtInPrompt)}
+                disabled={systemPrompt === builtInPrompt}
               >
                 Reset
               </Button>
@@ -428,7 +438,13 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
           className="min-w-0 min-h-0 flex-1"
         >
           <div className="flex min-w-0 flex-col gap-6 pt-1 pb-6 md:pb-36">
-            {messages.length === 0 && <Overview />}
+            {messages.length === 0 && (
+              <Overview
+                notice={scope.restrictCases
+                  ? `${scope.label} course. Case search uses only the prescribed case list. CLIC pages and legislation are not limited.`
+                  : undefined}
+              />
+            )}
 
             {messages.map((message) => (
               <PreviewMessage

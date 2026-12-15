@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { routes } from "@/lib/routes";
+import { usePathname } from "next/navigation";
+import { chatHomeForPath } from "@/lib/routes";
 import { Switch } from "./ui/switch";
 import { Label } from "./ui/label";
 
@@ -14,6 +15,7 @@ import { useDevMode } from "@/hooks/use-dev-mode";
 
 export const Navbar = () => {
   const { isDevMode, toggleDevMode, isLoaded } = useDevMode();
+  const brandHref = chatHomeForPath(usePathname() ?? "");
 
   return (
     <NavigationMenu className="h-10 max-w-full w-full flex-none justify-between px-4 border-b gap-4 box-border">
@@ -21,7 +23,7 @@ export const Navbar = () => {
         <NavigationMenuList>
           <NavigationMenuItem>
             <NavigationMenuLink className="font-medium text-lg py-1" asChild>
-              <Link href={routes.home}>CLIC CHAT</Link>
+              <Link href={brandHref}>CLIC CHAT</Link>
             </NavigationMenuLink>
           </NavigationMenuItem>
         </NavigationMenuList>

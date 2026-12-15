@@ -16,6 +16,7 @@ import {
 import type { LegislationSection, MyUIMessage, JudgmentSummary } from "@/lib/types";
 import { chatDataSchemas, metadataSchema } from "@/lib/types";
 import { createLegacyChatAgent, DEFAULT_AGENT_MAX_STEPS, AGENT_MAX_STEPS_CAP } from "@/lib/chat-agent";
+import { applyCourseInstructions, caseCourseCode, courseScope, type CourseScope } from "@/lib/course";
 import { createAgenticChatResponse, type TraceCompletion } from "@/lib/agent-stream";
 import { searchTools } from "@/lib/tools";
 import { rewriteQuery, getEmbeddings, convertClicResultsToXml, convertLegislationResultsToXml, convertJudgmentResultsToXml } from "./helper";
@@ -113,9 +114,10 @@ async function handleLegacyChat(
 	messages: MyUIMessage[],
 	searchDepth: number,
 	onTraceComplete: TraceCompletion,
-	instructions?: string,
-	debugJudgmentSearch?: boolean,
-	abortSignal?: AbortSignal,
+	instructions: string | undefined,
+	debugJudgmentSearch: boolean | undefined,
+	abortSignal: AbortSignal | undefined,
+	scope: CourseScope,
 ) {
 	// Build the model input and the retrieval query from the latest user message.
 	const modelMessages = await convertToModelMessages(messages);
@@ -184,11 +186,16 @@ async function handleLegacyChat(
 					input: { queries: searchQueries },
 				});
 
+				const judgmentCourse = caseCourseCode(scope);
 				const retrieval = await retrieveSearchQueries(searchQueries, requestDebug, {
 					embed: getEmbeddings,
 					clic: (query, embedding) => collectSearchHits(searchClic(query, { embedding })),
 					judgments: (query, embedding, queryDebug, onPartial) =>
-						collectSearchHits(searchJudgmentSummary(query, { embedding, onPartial }, queryDebug)),
+						collectSearchHits(searchJudgmentSummary(query, {
+							embedding,
+							onPartial,
+							...(judgmentCourse ? { caseCourseCode: judgmentCourse } : {}),
+						}, queryDebug)),
 				});
 				abortSignal?.throwIfAborted();
 				if (searchQueries.length > 0 && retrieval.completed === 0) throw new Error("All search queries failed");
@@ -542,7 +549,7 @@ async function handleLegacyChat(
 	return createUIMessageStreamResponse({ stream });
 }
 
-async function handleChatRequest(req: Request): Promise<Response> {
+export async function handleChatRequest(req: Request, scope: CourseScope): Promise<Response> {
 	let body: unknown;
 	try {
 		body = await req.json();
@@ -574,6 +581,7 @@ async function handleChatRequest(req: Request): Promise<Response> {
 	// Server flag is the upper bound (kill switch); the client may only opt out.
 	const agenticSearchEnabled = serverAgenticEnabled && (request.agenticSearchEnabled ?? true);
 	const searchMode = agenticSearchEnabled ? "agent" : "legacy";
+	const instructions = applyCourseInstructions(request.systemPrompt, scope);
 	const startedAt = Date.now();
 	const questionText = contentToText(inputText);
 	// Fall back to a per-request id so anonymous turns are still logged.
@@ -589,11 +597,12 @@ async function handleChatRequest(req: Request): Promise<Response> {
 			traceName: "chat-message",
 			userId: request.userId,
 			sessionId: request.sessionId,
-			tags: ["clic-chat", searchMode],
+			tags: scope.restrictCases ? ["clic-chat", searchMode, `course:${scope.code}`] : ["clic-chat", searchMode],
 			metadata: {
 				searchMode,
 				maxSteps: String(maxSteps),
 				searchDepth: String(searchDepth),
+				...(scope.restrictCases ? { course: scope.code } : {}),
 			},
 		},
 		async () =>
@@ -645,16 +654,17 @@ async function handleChatRequest(req: Request): Promise<Response> {
 					try {
 						if (searchMode === "agent") {
 							return await createAgenticChatResponse({
-								instructions: request.systemPrompt,
+								instructions,
 								debugJudgmentSearch: request.debugJudgmentSearch,
 								messages: validated.data,
 								maxSteps,
 								abortSignal: req.signal,
 								onTraceComplete: completeTrace,
+								scope,
 							});
 						}
 
-						return await handleLegacyChat(validated.data, searchDepth, completeTrace, request.systemPrompt, request.debugJudgmentSearch, req.signal);
+						return await handleLegacyChat(validated.data, searchDepth, completeTrace, instructions, request.debugJudgmentSearch, req.signal, scope);
 					} catch (error) {
 						completeTrace({ output: "", error });
 						await langfuseSpanProcessor.forceFlush();
@@ -666,4 +676,6 @@ async function handleChatRequest(req: Request): Promise<Response> {
 	);
 }
 
-export const POST = handleChatRequest;
+export function POST(req: Request) {
+	return handleChatRequest(req, courseScope("cle"));
+}

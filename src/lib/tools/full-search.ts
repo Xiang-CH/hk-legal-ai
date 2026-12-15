@@ -11,6 +11,7 @@ import {
 	type ClicChunkHit,
 	type JudgmentChunkHit,
 } from "@/lib/pg-search";
+import { caseCourseCode, courseScope, type CourseScope } from "@/lib/course";
 import { getEmbeddings } from "@/lib/clic-api";
 import {
 	TOOL_TIMEOUT_MS,
@@ -115,12 +116,18 @@ function mergeBestRrf<T>(lists: T[][], key: (item: T) => string, score: (item: T
 	return [...best.values()];
 }
 
-export const createFullSearchTool = (onDebug?: JudgmentSearchDebugSink) => tool({
-	description:
-		"Broad multi-query search across CLIC articles, judgment summaries, and the legislation graph in a single call. " +
-		"Provide 1-3 related queries (same question from different angles); the tool searches every corpus, pools ALL candidates, reranks them together, and returns the global top 10. " +
-		"Use when a first targeted search came back thin, or the question is broad/multi-faceted. " +
-		"Returns snippets only — call get_ordinance_section / get_case for exact text before quoting.",
+const FULL_SEARCH_DESCRIPTION =
+	"Broad multi-query search across CLIC articles, judgment summaries, and the legislation graph in a single call. " +
+	"Provide 1-3 related queries (same question from different angles); the tool searches every corpus, pools ALL candidates, reranks them together, and returns the global top 10. " +
+	"Use when a first targeted search came back thin, or the question is broad/multi-faceted. " +
+	"Returns snippets only — call get_ordinance_section / get_case for exact text before quoting.";
+
+export const createFullSearchTool = (onDebug?: JudgmentSearchDebugSink, scope: CourseScope = courseScope("cle")) => {
+	const courseCode = caseCourseCode(scope);
+	return tool({
+	description: courseCode
+		? `${FULL_SEARCH_DESCRIPTION} Judgment hits are limited to the prescribed case list for this course. CLIC and legislation are not limited.`
+		: FULL_SEARCH_DESCRIPTION,
 	inputSchema: fullSearchInput,
 	outputSchema: fullSearchOutputSchema,
 	execute: async (args: FullSearchInput, { toolCallId }): Promise<FullSearchOutput> => {
@@ -142,7 +149,7 @@ export const createFullSearchTool = (onDebug?: JudgmentSearchDebugSink) => tool(
 						embed: getEmbeddings,
 						clic: (query, embedding) => searchClicChunks(query, { embedding }),
 						judgments: (query, embedding, queryDebug, onPartial) =>
-							searchJudgmentChunks(query, { embedding, onPartial }, queryDebug),
+							searchJudgmentChunks(query, { embedding, onPartial, ...(courseCode ? { caseCourseCode: courseCode } : {}) }, queryDebug),
 					});
 					if (retrieval.completed === 0) {
 						debug.log("error", { reason: "all_queries_failed" });
@@ -349,5 +356,6 @@ export const createFullSearchTool = (onDebug?: JudgmentSearchDebugSink) => tool(
 		}
 	},
 });
+};
 
 export const fullSearchTool = createFullSearchTool();
