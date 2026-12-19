@@ -1,10 +1,8 @@
 "use client";
-import { createContext, useContext, useSyncExternalStore, useCallback, ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, useEffect, type ReactNode } from "react";
 
 interface DevModeContextType {
   isDevMode: boolean;
-  toggleDevMode: () => void;
-  isLoaded: boolean;
 }
 
 const DevModeContext = createContext<DevModeContextType | undefined>(undefined);
@@ -38,22 +36,33 @@ function getServerSnapshot(): boolean {
   return false;
 }
 
+function setDevMode(enabled: boolean) {
+  try {
+    localStorage.setItem(STORAGE_KEY, String(enabled));
+  } catch {
+    console.warn("Dev mode could not be changed because local storage is unavailable.");
+    return;
+  }
+  notifyListeners();
+  console.info(enabled ? "Dev mode enabled." : "Dev mode disabled.");
+}
+
 export function DevModeProvider({ children }: { children: ReactNode }) {
   const isDevMode = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  // getServerSnapshot returns false (hide on SSR), getSnapshot returns true (show on client)
-  const isLoaded = useSyncExternalStore(subscribe, () => true, () => false);
 
-  const toggleDevMode = useCallback(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(!isDevMode));
-    } catch {
-      return;
-    }
-    notifyListeners();
-  }, [isDevMode]);
+  useEffect(() => {
+    const previous = Object.getOwnPropertyDescriptor(window, "devMode");
+    const commands = { on: () => setDevMode(true), off: () => setDevMode(false) };
+    Object.defineProperty(window, "devMode", { configurable: true, value: commands });
+    return () => {
+      if (Reflect.get(window, "devMode") !== commands) return;
+      if (previous) Object.defineProperty(window, "devMode", previous);
+      else Reflect.deleteProperty(window, "devMode");
+    };
+  }, []);
 
   return (
-    <DevModeContext.Provider value={{ isDevMode, toggleDevMode, isLoaded }}>
+    <DevModeContext.Provider value={{ isDevMode }}>
       {children}
     </DevModeContext.Provider>
   );

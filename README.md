@@ -93,6 +93,12 @@ downstream UI never sees raw candidates. Tool outputs are mapped to `source-url`
 parts in `src/lib/agent-stream.ts`; conversation metadata records `searchMode`, step/tool
 counts, token usage, and estimated cost.
 
+## Developer controls
+
+In the browser console, run `devMode.on()` to show developer controls or
+`devMode.off()` to hide them. The setting persists in local storage.
+Judgment search logging remains separate (`debug.on()` and `debug.off()` in chat).
+
 ## HTTP API
 
 All endpoints live under the mount path (constants in `src/lib/routes.ts`):
