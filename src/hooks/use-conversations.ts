@@ -8,6 +8,7 @@ import {
   deleteStoredMessages,
   loadConversationList,
   newConversationId,
+  saveActiveId,
   saveConversationList,
   type ConversationMeta,
 } from "@/lib/conversations";
@@ -22,9 +23,14 @@ function updateSessionUrl(id: string, replace = false) {
 export function useConversations(course = "cle") {
   const requestedId = useSearchParams().get("sessionId");
   const hydratedRequest = useRef<string | null | undefined>(undefined);
+  const generatedId = useRef<string | null>(null);
   const [conversations, setConversations] = useState<ConversationMeta[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+
+  useEffect(() => {
+    if (activeId) saveActiveId(activeId, course);
+  }, [activeId, course]);
 
   // The URL owns selection, including browser Back/Forward. A bare or unknown
   // session URL starts a new chat instead of resuming the last browser session.
@@ -33,6 +39,11 @@ export function useConversations(course = "cle") {
     const hydrationKey = `${course}\n${requestedId ?? ""}`;
     if (hydratedRequest.current === hydrationKey) return;
     hydratedRequest.current = hydrationKey;
+    if (requestedId && requestedId === generatedId.current) {
+      generatedId.current = null;
+      return;
+    }
+    generatedId.current = null;
     const list = loadConversationList(course);
     if (!requestedId || !list.some((c) => c.id === requestedId)) {
       const id = newConversationId();
@@ -47,7 +58,7 @@ export function useConversations(course = "cle") {
       setConversations(next.slice(0, MAX_CONVERSATIONS));
       setActiveId(id);
       saveConversationList(next, course);
-      hydratedRequest.current = `${course}\n${id}`;
+      generatedId.current = id;
       updateSessionUrl(id, true);
     } else {
       setConversations(list);

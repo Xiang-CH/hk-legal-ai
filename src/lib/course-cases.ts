@@ -327,17 +327,27 @@ export interface CourseJudgmentWriteClient {
 	}): Promise<unknown>;
 }
 
+interface CourseImportTransaction {
+	courseJudgment: CourseJudgmentWriteClient;
+	course: {
+		updateMany(args: {
+			where: { code: string; version: number; restrictCases: true };
+			data: { version: { increment: number } };
+		}): Promise<{ count: number }>;
+	};
+}
+
 /**
  * Replace one course's rows. The empty-plan guard runs before the transaction,
  * so a header-only sheet cannot delete the current list.
  */
 export async function commitCourseCaseLoad(
 	db: {
-		$transaction(fn: (tx: { courseJudgment: CourseJudgmentWriteClient }) => Promise<void>): Promise<void>;
+		$transaction(fn: (tx: CourseImportTransaction) => Promise<void>): Promise<void>;
 	},
 	courseCode: string,
 	plan: CourseCaseLoadPlan,
-	options: { allowPartial: boolean },
+	options: { allowPartial: boolean; version: number },
 ): Promise<void> {
 	const problems = plan.unmatched.length + plan.ambiguous.length;
 	if (problems > 0 && !options.allowPartial) {
@@ -345,6 +355,11 @@ export async function commitCourseCaseLoad(
 	}
 	assertCourseCasePlanWritable(plan);
 	await db.$transaction(async (tx) => {
+		const result = await tx.course.updateMany({
+			where: { code: courseCode, version: options.version, restrictCases: true },
+			data: { version: { increment: 1 } },
+		});
+		if (!result.count) throw new CourseVersionConflict("Course changed. Reload and preview again.");
 		await tx.courseJudgment.deleteMany({ where: { courseCode } });
 		for (let offset = 0; offset < plan.inserts.length; offset += 500) {
 			await tx.courseJudgment.createMany({
@@ -359,6 +374,8 @@ export async function commitCourseCaseLoad(
 		}
 	});
 }
+
+export class CourseVersionConflict extends Error {}
 
 export function planCourseCaseLoad(resolutions: CourseCaseResolution[]): CourseCaseLoadPlan {
 	const matched = resolutions.filter((row): row is Extract<CourseCaseResolution, { status: "matched" }> => row.status === "matched");

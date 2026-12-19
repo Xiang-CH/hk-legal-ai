@@ -517,3 +517,13 @@ model CourseJudgment {
   @@index([courseCode])
   @@map("course_judgments")
 }
+
+model Course {
+  code          String  @id
+  label         String
+  restrictCases Boolean @map("restrict_cases")
+  enabled       Boolean @default(false)
+  version       Int     @default(1)
+
+  @@map("courses")
+}

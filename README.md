@@ -100,15 +100,17 @@ All endpoints live under the mount path (constants in `src/lib/routes.ts`):
 - `POST /clic-chat-hkulaw/api/chat` — chat turn (streamed UI message protocol). Body:
   `{messages, maxSteps?, searchDepth?, agenticSearchEnabled?, systemPrompt?, sessionId?, userId?}`.
   This route is the unrestricted CLE corpus. A course is not read from the body.
-- `POST /clic-chat-hkulaw/api/chat/cp` — the same chat turn with case search limited
-  to the Civil Procedure prescribed list. The route fixes the course; the body
-  cannot turn the filter off.
+- `POST /clic-chat-hkulaw/api/chat/<code>` — reads the enabled course and case
+  scope from PostgreSQL for every request. Unknown and hidden codes return 404.
+  The request body cannot remove a course restriction.
 - `POST /clic-chat-hkulaw/api/clic/search` — direct CLIC search. Body:
   `{query, language?|language_code?, top?, skip?, filter?}`. Returns `{results, clicPages}`.
-- `GET /clic-chat-hkulaw/c` — CLE chat. Starts a new chat and adds its `sessionId` to the URL.
-- `GET /clic-chat-hkulaw/cp` — Civil Procedure chat. Same UI, separate history, and
-  case search limited to `course_judgments` where `course_code = 'cp'`. CLIC pages
-  and legislation are not limited. The navbar logo stays on this URL.
+- `GET /clic-chat-hkulaw/c` — shared chat. First-time visitors choose a course.
+  The message box selector saves the choice in local storage (`clic-chat:course`).
+  CLE searches all cases. CP searches only its prescribed list. Each course has
+  separate history. Switching courses resumes the last active chat in that course.
+  Known session links open their own course without changing the saved preference.
+  The old `/clic-chat-hkulaw/cp` address redirects here and preserves `sessionId`.
   Refreshing `/clic-chat-hkulaw/c?sessionId=<id>` restores that chat's messages and
   draft from this browser. Selecting chats and using Back/Forward updates the
   active session. Unknown or deleted session IDs start a fresh chat. `/chat`
@@ -210,7 +212,21 @@ The local `CLIC Content List_20260924.xlsx` ends at `2nd_id` 2806 and cannot
 supply this complete batch. After importing, run the chunk, embedding, and
 chunk-load stages before the new pages become searchable.
 
-### Course case lists
+### Course management
+
+Apply the staff session, course membership and course catalog migrations
+(`20261111000000_content_admin_sessions`, `20261215000000_course_judgments`,
+`20261219000000_courses`) before deploying. Generate the Prisma client.
+Use the same `CLIC_CONTENT_ADMIN_TOKEN` as the [content dashboard](docs/content-dashboard.md).
+The migration enables CLE and CP. CP returns no cases until its list is loaded.
+
+1. Open `/clic-chat-hkulaw/internal/courses`, or choose **Manage courses** in the content dashboard.
+2. Choose **New course**, enter a name and a permanent lowercase code, then choose full database or prescribed list. New courses start hidden. CLE and CP have fixed search scopes.
+3. For restricted courses, open **Case list** and download the Excel template. Put one case per row on the first sheet. Use Neutral Citation, Parallel Citation or Citation Alias. Upload a .xlsx file up to 4 MB and 5,000 rows.
+4. Review the matches and fix all unmatched or ambiguous rows. **Confirm import** replaces only this course’s list in a transaction. Repeated judgment IDs are stored once. An empty workbook cannot clear the list.
+5. Choose **Enable**. Students see changes when reopening or refreshing chat. **Disable** rejects new requests without removing local conversations or the saved case list.
+
+### Command-line case imports
 
 Civil Procedure case search reads `course_judgments`. CLE does not. Apply
 `prisma/migrations/20261215000000_course_judgments` on the database you intend

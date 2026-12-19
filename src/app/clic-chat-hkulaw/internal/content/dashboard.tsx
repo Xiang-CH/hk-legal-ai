@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import CourseManager from "../courses/manager";
 import ContentDiff from "./content-diff";
 import { z } from "zod";
 import { readResponse } from "@/lib/content-admin/response";
@@ -20,7 +21,7 @@ const field =
 const button =
   "rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-neutral-700";
 /** Coordinate staff login, workbook selection and resumable imports without storing the shared key. */
-export default function ContentDashboard() {
+export default function ContentDashboard({ courses = false }: { courses?: boolean }) {
   const [key, setKey] = useState(""),
     [unlocked, setUnlocked] = useState(false),
     [checkingSession, setCheckingSession] = useState(true),
@@ -47,6 +48,10 @@ export default function ContentDashboard() {
         });
         if (response.status === 401) return;
         await readResponse(response);
+        if (courses) {
+          if (!cancelled) setUnlocked(true);
+          return;
+        }
         const historyResponse = await fetch(api, {
           cache: "no-store",
           credentials: "same-origin",
@@ -72,7 +77,7 @@ export default function ContentDashboard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [courses]);
   useEffect(
     () => () => {
       active.current = false;
@@ -133,7 +138,7 @@ export default function ContentDashboard() {
         headers: { Authorization: "Bearer " + key },
       });
       setKey("");
-      await refresh();
+      if (!courses) await refresh();
       setUnlocked(true);
     });
   }
@@ -220,7 +225,7 @@ export default function ContentDashboard() {
     ) ?? [];
   return (
     <main
-      aria-label="CLIC content dashboard"
+      aria-label={courses ? "Course management" : "CLIC content dashboard"}
       tabIndex={0}
       className="h-[calc(100dvh-37px)] overflow-y-auto overscroll-contain bg-neutral-50 text-neutral-900"
     >
@@ -233,12 +238,14 @@ export default function ContentDashboard() {
             >
               Back to CLIC Chat
             </Link>
+            <Link href={APP_BASE_PATH + (courses ? "/internal/content" : "/internal/courses")} className="ml-5 text-sm font-medium text-teal-800 hover:underline">
+              {courses ? "Content imports" : "Manage courses"} →
+            </Link>
             <h1 className="mt-4 text-3xl font-semibold tracking-tight">
-              CLIC content
+              {courses ? "Course management" : "CLIC content"}
             </h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-neutral-600">
-              Maintain the English knowledge base from a content list. Review
-              each change before publishing it to search.
+              {courses ? "Choose which courses students can access and which judgments they can search." : "Maintain the English knowledge base from a content list. Review each change before publishing it to search."}
             </p>
           </div>
           {unlocked && (
@@ -307,6 +314,8 @@ export default function ContentDashboard() {
               {busy ? "Checking access…" : "Open dashboard"}
             </button>
           </form>
+        ) : courses ? (
+          <CourseManager onExpired={() => setUnlocked(false)} />
         ) : (
           <>
             <section className="rounded-lg border border-neutral-200 bg-white p-4 sm:p-6">

@@ -23,7 +23,7 @@
  */
 import { readFileSync } from "node:fs";
 import { prisma } from "@/lib/prisma";
-import { COURSES, isCourseCode, type CourseCode } from "@/lib/course";
+import { loadCitationCatalog } from "@/lib/course-catalog";
 import {
 	DEFAULT_COURSE_CASE_COLUMN_MAPPING,
 	parseCourseCaseColumnMapping,
@@ -60,9 +60,9 @@ async function main() {
 	if (!course || !file) {
 		throw new Error("Pass --course and --file. Run with --help for usage.");
 	}
-	if (!isCourseCode(course) || !COURSES[course].restrictCases) {
-		const codes = (Object.keys(COURSES) as CourseCode[]).filter((code) => COURSES[code].restrictCases);
-		throw new Error(`--course must be a restricted course (${codes.join(", ")}). cle searches the full database and has no case list.`);
+	const record = await prisma.course.findUnique({ where: { code: course } });
+	if (!record?.restrictCases) {
+		throw new Error("Choose an existing course with a prescribed case list.");
 	}
 	const mappingPath = option("mapping");
 	const mapping = mappingPath
@@ -77,14 +77,7 @@ async function main() {
 	console.log(`Parallel citation column: ${columnName(workbook.columns, "parallelCitation")}`);
 	console.log(`Citation alias column: ${columnName(workbook.columns, "citationAlias")}`);
 
-	const [judgments, parallelCitations, aliases] = await Promise.all([
-		prisma.judgment.findMany({
-			select: { id: true, neutralCitation: true, courtName: true, year: true, number: true },
-		}),
-		prisma.parallelCitations.findMany({ select: { judgmentId: true, citation: true } }),
-		prisma.judgmentCitationAlias.findMany({ select: { judgmentId: true, original: true, normalized: true } }),
-	]);
-	const plan = planCourseCaseLoad(resolveCourseCases(workbook.rows, { judgments, parallelCitations, aliases }));
+	const plan = planCourseCaseLoad(resolveCourseCases(workbook.rows, await loadCitationCatalog()));
 	console.log(`Matched rows: ${plan.matched.length}`);
 	console.log(`Judgments to store: ${plan.inserts.length}`);
 	console.log(`Unmatched rows: ${plan.unmatched.length}`);
@@ -102,7 +95,7 @@ async function main() {
 		if (problems) process.exitCode = 1;
 		return;
 	}
-	await commitCourseCaseLoad(prisma, course, plan, { allowPartial });
+	await commitCourseCaseLoad(prisma, course, plan, { allowPartial, version: record.version });
 	console.log(`Replaced course_judgments for ${course} with ${plan.inserts.length} judgments.`);
 	if (problems) process.exitCode = 1;
 }

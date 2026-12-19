@@ -9,7 +9,8 @@ import { useDevMode } from "@/hooks/use-dev-mode";
 import { useConversations } from "@/hooks/use-conversations";
 import { useChat } from '@ai-sdk/react'
 import { lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { startTransition, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PanelLeftOpen, Plus } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
@@ -21,20 +22,71 @@ import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { chatDataSchemas, type MyUIMessage } from "@/lib/types";
 import { createChatTransport } from "@/lib/chat-transport";
-import { applyCourseInstructions, courseChatApi, courseScope, type CourseCode } from "@/lib/course";
+import { CourseDialog, CourseSelect } from "./course-picker";
+import { loadCourse, sessionForSwitch, saveCourse, sessionCourse } from "@/lib/course-preference";
+import { applyCourseInstructions, courseChatApi, type CourseScope, type CourseCode } from "@/lib/course";
 import { searchPrompt } from "@/lib/prompts";
 import { SYSTEM_PROMPT_MAX_CHARS } from "@/lib/chat-settings";
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch";
 
-export function Chat({
+export function Chat({ courses, defaultAgenticSearchEnabled }: { courses: CourseScope[]; defaultAgenticSearchEnabled: boolean }) {
+  const [preference, setPreference] = useState<CourseCode | null | undefined>(undefined);
+
+  useEffect(() => {
+    setPreference(loadCourse(courses));
+  }, [courses]);
+
+  const requestedId = useSearchParams().get("sessionId");
+  const owner = useMemo(() => sessionCourse(requestedId, courses), [requestedId, courses]);
+
+  function selectCourse(next: CourseCode) {
+    // Update both in one navigation so the old session never opens in the new course.
+    startTransition(() => {
+      if (preference || (owner && owner !== next)) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("sessionId", sessionForSwitch(next));
+        window.history.pushState(null, "", url);
+      }
+      setPreference(next);
+    });
+    try {
+      saveCourse(next);
+    } catch {
+      toast.warning("Your course selection could not be saved on this device.");
+    }
+  }
+
+  if (preference === undefined) return null;
+  if (!courses.length) return <p className="m-auto">No courses are available. Please contact your instructor.</p>;
+  const scope = courses.find(c => c.code === (owner ?? preference));
+  if (!preference || !scope) return <CourseDialog courses={courses} onSelect={selectCourse} />;
+
+  const course = scope.code;
+  // Recreate the transport and conversation state together when the course changes.
+  return (
+    <CourseChat
+      key={course}
+      courses={courses}
+      scope={scope}
+      onSelect={selectCourse}
+      defaultAgenticSearchEnabled={defaultAgenticSearchEnabled}
+    />
+  );
+}
+
+function CourseChat({
   defaultAgenticSearchEnabled,
-  course = "cle",
+  scope,
+  courses,
+  onSelect,
 }: {
   defaultAgenticSearchEnabled: boolean;
-  course?: CourseCode;
+  scope: CourseScope;
+  courses: CourseScope[];
+  onSelect: (course: CourseCode) => void;
 }) {
-  const chatId = "001";
+  const course = scope.code;
   const {
     conversations,
     activeId,
@@ -45,7 +97,7 @@ export function Chat({
     deleteConversation,
     touchConversation,
   } = useConversations(course);
-  const scope = courseScope(course);
+
   const builtInPrompt = applyCourseInstructions(searchPrompt, scope) ?? searchPrompt;
   const promptStorageKey = course === "cle" ? "clic-chat:system-prompt" : `clic-chat:${course}:system-prompt`;
   // The conversation id doubles as the backend session id, so a resumed
@@ -438,13 +490,7 @@ export function Chat({
           className="min-w-0 min-h-0 flex-1"
         >
           <div className="flex min-w-0 flex-col gap-6 pt-1 pb-6 md:pb-36">
-            {messages.length === 0 && (
-              <Overview
-                notice={scope.restrictCases
-                  ? `${scope.label} course. Case search uses only the prescribed case list. CLIC pages and legislation are not limited.`
-                  : undefined}
-              />
-            )}
+            {messages.length === 0 && <Overview />}
 
             {messages.map((message) => (
               <PreviewMessage
@@ -481,7 +527,8 @@ export function Chat({
 
         <form className="flex shrink-0 mx-auto px-4 bg-background pb-[max(0.25rem,env(safe-area-inset-bottom))] md:pb-6 gap-2 w-full max-w-3xl">
           <MultimodalInput
-            chatId={chatId}
+            courseSelector={<CourseSelect courses={courses} course={course} onSelect={onSelect} disabled={isBusy} />}
+            course={scope}
             draftId={activeId ?? undefined}
             input={input}
             setInput={setInput}

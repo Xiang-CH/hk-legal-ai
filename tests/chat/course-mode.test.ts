@@ -5,7 +5,7 @@ import { applyCourseInstructions, caseCourseCode, courseChatApi, courseScope, PR
 import { conversationPrefix } from "../../src/lib/conversations";
 import { caseReferenceSql, fulltextSearchSql, judgmentDocumentSql } from "../../src/lib/judgment-fulltext";
 import { buildFusionSql } from "../../src/lib/pg-search";
-import { chatHomeForPath, routes } from "../../src/lib/routes";
+import { routes } from "../../src/lib/routes";
 import { createChatTransport } from "../../src/lib/chat-transport";
 import { searchPrompt } from "../../src/lib/prompts";
 
@@ -103,24 +103,27 @@ test("course instructions and routes stay open for CLE and fixed for CP", () => 
   assert.match(applyCourseInstructions("custom notes", courseScope("cp")) ?? "", /custom notes/);
   assert.equal(courseChatApi("cle"), routes.apiChat);
   assert.equal(courseChatApi("cp"), routes.apiChatCp);
-  assert.equal(chatHomeForPath("/clic-chat-hkulaw/c"), routes.home);
-  assert.equal(chatHomeForPath("/clic-chat-hkulaw/cp"), routes.chatCp);
-  assert.equal(chatHomeForPath("/clic-chat-hkulaw/cp/session"), routes.chatCp);
   assert.equal(conversationPrefix("cle"), "clic-chat");
   assert.equal(conversationPrefix("cp"), "clic-chat:cp");
 });
 
-test("the CP page and API route are fixed to the CP course", () => {
-  const page = readFileSync("src/app/clic-chat-hkulaw/cp/page.tsx", "utf8");
-  const clePage = readFileSync("src/app/clic-chat-hkulaw/c/page.tsx", "utf8");
-  const cpRoute = readFileSync("src/app/clic-chat-hkulaw/api/chat/cp/route.ts", "utf8");
+test("courses share one page while API routes enforce their scopes", () => {
+  const legacyCpPage = readFileSync("src/app/clic-chat-hkulaw/cp/page.tsx", "utf8");
+  const sharedPage = readFileSync("src/app/clic-chat-hkulaw/c/page.tsx", "utf8");
+  const dynamicRoute = readFileSync("src/app/clic-chat-hkulaw/api/chat/[code]/route.ts", "utf8");
+  const handler = readFileSync("src/app/clic-chat-hkulaw/api/chat/handler.ts", "utf8");
   const cleRoute = readFileSync("src/app/clic-chat-hkulaw/api/chat/route.ts", "utf8");
-  assert.match(page, /course="cp"/);
-  assert.match(clePage, /course="cle"/);
-  assert.match(cpRoute, /courseScope\("cp"\)/);
-  assert.match(cpRoute, /handleChatRequest\(req, scope\)/);
-  assert.equal(cpRoute.includes("req.json"), false);
-  assert.match(cleRoute, /handleChatRequest\(req, courseScope\("cle"\)\)/);
+  assert.match(legacyCpPage, /new URLSearchParams\(\{ sessionId: id \}\)/);
+  assert.doesNotMatch(sharedPage, /course=/);
+  assert.ok(dynamicRoute.includes("chatForCourse(req, (await params).code)"));
+  assert.ok(handler.includes("await enabledCourse(code)"));
+  assert.ok(handler.includes("handleChatRequest(req, scope)"));
+  assert.ok(cleRoute.includes('chatForCourse(req, "cle")'));
+  const scope = { code: "crim", label: "Criminal Procedure", restrictCases: true };
+  assert.equal(courseChatApi(scope.code), routes.apiChat + "/crim");
+  assert.equal(caseCourseCode(scope), "crim");
+  assert.match(applyCourseInstructions(undefined,scope) ?? "", /Criminal Procedure/);
+  assert.equal(caseCourseCode({...scope, restrictCases: false}), undefined);
 });
 
 test("cp transport posts to the course route", async () => {

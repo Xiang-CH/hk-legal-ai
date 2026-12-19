@@ -4,7 +4,7 @@ import Link from "next/link";
 import { MessageIcon } from "./icons";
 import { absolutePath } from "@/lib/routes";
 
-export const Overview = ({ notice }: { notice?: string }) => {
+export const Overview = () => {
   return (
     <motion.div
       key="overview"
@@ -24,7 +24,6 @@ export const Overview = ({ notice }: { notice?: string }) => {
           CLIC-Chat is an AI system for community legal education that provides
           information about Hong Kong ordinances and legal cases. Ask me anything.
         </p>
-        {notice ? <p>{notice}</p> : null}
         <p className="hidden md:block">
           If you want to read more about the law in Hong Kong, check out  {" "}
           <Link

@@ -26,8 +26,12 @@ function subscribe(callback: () => void) {
 }
 
 function getSnapshot(): boolean {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  return stored !== null ? (JSON.parse(stored) as boolean) : false;
+  try {
+    return localStorage.getItem(STORAGE_KEY) === "true";
+  } catch {
+    // A blocked preference store must not prevent the chat from mounting.
+    return false;
+  }
 }
 
 function getServerSnapshot(): boolean {
@@ -40,7 +44,11 @@ export function DevModeProvider({ children }: { children: ReactNode }) {
   const isLoaded = useSyncExternalStore(subscribe, () => true, () => false);
 
   const toggleDevMode = useCallback(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(!isDevMode));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(!isDevMode));
+    } catch {
+      return;
+    }
     notifyListeners();
   }, [isDevMode]);
 

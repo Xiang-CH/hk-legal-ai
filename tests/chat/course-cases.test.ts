@@ -171,12 +171,14 @@ function storedCourseList() {
 	let deleteCalls = 0;
 	const db = {
 		async $transaction(fn: (tx: {
+			course: { updateMany(): Promise<{ count: number }> };
 			courseJudgment: {
 				deleteMany(args: { where: { courseCode: string } }): Promise<unknown>;
 				createMany(args: { data: unknown[] }): Promise<unknown>;
 			};
 		}) => Promise<void>) {
 			await fn({
+				course: { async updateMany() { throw new Error("Empty imports must not change the course version"); } },
 				courseJudgment: {
 					async deleteMany() {
 						deleteCalls += 1;
@@ -198,7 +200,7 @@ for (const allowPartial of [false, true]) {
 		assert.equal(plan.inserts.length, 0);
 		const stored = storedCourseList();
 		await assert.rejects(
-			() => commitCourseCaseLoad(stored.db, "cp", plan, { allowPartial }),
+			() => commitCourseCaseLoad(stored.db, "cp", plan, { allowPartial, version: 1 }),
 			new RegExp(EMPTY_COURSE_CASE_LIST_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
 		);
 		assert.equal(stored.deleteCount(), 0);

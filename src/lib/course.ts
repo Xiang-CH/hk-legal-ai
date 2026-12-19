@@ -1,14 +1,7 @@
 import { searchPrompt } from "@/lib/prompts";
 import { routes } from "@/lib/routes";
 
-/**
- * Course-scoped CLIC-Chat.
- *
- * `cle` is the existing community-legal-education chat: the full judgment
- * database, at the existing URL. Any other course with `restrictCases` searches
- * and fetches only rows in `course_judgments` for that code. The course is
- * chosen by the server route, never by a client field the page could drop.
- */
+// Built-in defaults for tools outside a request. Student routes use the live catalog.
 export const COURSES = {
 	cle: {
 		code: "cle",
@@ -22,20 +15,16 @@ export const COURSES = {
 	},
 } as const;
 
-export type CourseCode = keyof typeof COURSES;
-export type CourseScope = (typeof COURSES)[CourseCode];
+export type CourseCode = string;
+export type CourseScope = { code: string; label: string; restrictCases: boolean };
 
 export const PRESCRIBED_CASE_LIST_HEADING = "## Prescribed case list";
 
 export const OUTSIDE_COURSE_CASE_LIST_ERROR =
 	"This case is not in the prescribed case list for this course. Tell the user it is not on the prescribed list and do not describe it from memory.";
 
-export function isCourseCode(value: string): value is CourseCode {
-	return Object.prototype.hasOwnProperty.call(COURSES, value);
-}
-
-export function courseScope(code: CourseCode): CourseScope {
-	return COURSES[code];
+export function courseScope(code: keyof typeof COURSES): CourseScope {
+  return COURSES[code];
 }
 
 /** Course code to bind into case search, or undefined for the full corpus. */
@@ -49,12 +38,7 @@ export function caseCourseCode(scope: CourseScope): string | undefined {
 }
 
 export function courseChatApi(code: CourseCode): string {
-	switch (code) {
-		case "cle":
-			return routes.apiChat;
-		case "cp":
-			return routes.apiChatCp;
-	}
+	return code === "cle" ? routes.apiChat : `${routes.apiChat}/${encodeURIComponent(code)}`;
 }
 
 export function prescribedCaseListAddendum(scope: CourseScope): string {
