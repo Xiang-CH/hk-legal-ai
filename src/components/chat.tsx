@@ -10,7 +10,7 @@ import { useConversations } from "@/hooks/use-conversations";
 import { useChat } from '@ai-sdk/react'
 import { lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
 import { useSearchParams } from "next/navigation";
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PanelLeftOpen, Plus } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
@@ -41,15 +41,15 @@ export function Chat({ courses, defaultAgenticSearchEnabled }: { courses: Course
   const owner = useMemo(() => sessionCourse(requestedId, courses), [requestedId, courses]);
 
   function selectCourse(next: CourseCode) {
-    // Update both in one navigation so the old session never opens in the new course.
-    startTransition(() => {
-      if (preference || (owner && owner !== next)) {
-        const url = new URL(window.location.href);
-        url.searchParams.set("sessionId", sessionForSwitch(next));
-        window.history.pushState(null, "", url);
-      }
-      setPreference(next);
-    });
+    // Set the fallback before Next processes a bare URL when storage is full.
+    setPreference(next);
+    if (preference || owner) {
+      const url = new URL(window.location.href);
+      const id = sessionForSwitch(next);
+      if (id) url.searchParams.set("sessionId", id);
+      else url.searchParams.delete("sessionId");
+      window.history.pushState(null, "", url);
+    }
     try {
       saveCourse(next);
     } catch {
@@ -60,7 +60,7 @@ export function Chat({ courses, defaultAgenticSearchEnabled }: { courses: Course
   if (preference === undefined) return null;
   if (!courses.length) return <p className="m-auto">No courses are available. Please contact your instructor.</p>;
   const scope = courses.find(c => c.code === (owner ?? preference));
-  if (!preference || !scope) return <CourseDialog courses={courses} onSelect={selectCourse} />;
+  if (!scope) return <CourseDialog courses={courses} onSelect={selectCourse} />;
 
   const course = scope.code;
   // Recreate the transport and conversation state together when the course changes.

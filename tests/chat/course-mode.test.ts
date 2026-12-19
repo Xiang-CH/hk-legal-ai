@@ -149,3 +149,14 @@ test("cp transport posts to the course route", async () => {
     globalThis.fetch = previous;
   }
 });
+
+test("a heading alone cannot suppress course instructions and a search miss is inconclusive", () => {
+  const cp = courseScope("cp");
+  const prompt = applyCourseInstructions(PRESCRIBED_CASE_LIST_HEADING, cp) ?? "";
+  assert.match(prompt, /explicitly confirms it is excluded/);
+  assert.match(prompt, /could not verify/);
+  assert.match(prompt, /Do not describe unverified or excluded cases from memory/);
+  assert.equal(applyCourseInstructions(prompt, cp), prompt);
+  const renamed = applyCourseInstructions(prompt, { ...cp, label: "New course" });
+  assert.ok(renamed?.includes("prescribed New course case list"));
+});

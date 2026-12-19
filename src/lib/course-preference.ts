@@ -43,14 +43,14 @@ export function resumeSession(course: CourseCode): string | null {
 
 // The Next router can publish the URL before the React preference update.
 // Always navigate to a session that already belongs to the destination course.
-export function sessionForSwitch(course: CourseCode): string {
+export function sessionForSwitch(course: CourseCode): string | null {
   const existing = resumeSession(course);
   if (existing) return existing;
   const id = newConversationId();
   const now = Date.now();
-  saveConversationList(
+  const saved = saveConversationList(
     [{ id, title: NEW_CONVERSATION_TITLE, createdAt: now, updatedAt: now }],
     course,
   );
-  return id;
+  return saved ? id : null;
 }

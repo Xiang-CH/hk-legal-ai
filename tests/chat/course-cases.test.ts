@@ -213,3 +213,22 @@ for (const allowPartial of [false, true]) {
 		}]);
 	});
 }
+
+test("numeric sheet mappings follow tab order even after deleting the first worksheet", async () => {
+	const ExcelJS = (await import("exceljs")).default;
+	const book = new ExcelJS.Workbook();
+	const removed = book.addWorksheet("Removed");
+	for (const name of ["First", "Second"]) {
+		const sheet = book.addWorksheet(name);
+		sheet.addRow(["Neutral Citation"]);
+		sheet.addRow([name]);
+	}
+	book.removeWorksheet(removed.id);
+	const data = Buffer.from(await book.xlsx.writeBuffer());
+	const columns = { neutralCitation: ["Neutral Citation"] };
+	assert.equal((await readCourseCaseWorkbook(data)).rows[0].neutralCitation, "First");
+	for (const sheet of [2, "Second"]) {
+		const result = await readCourseCaseWorkbook(data, { sheet, columns });
+		assert.equal(result.rows[0].neutralCitation, "Second");
+	}
+});

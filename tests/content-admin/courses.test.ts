@@ -9,6 +9,7 @@ import {
   PUT,
 } from "../../src/app/clic-chat-hkulaw/api/internal/content/courses/route";
 import { prisma } from "../../src/lib/prisma";
+import { getFulltext } from "../../src/lib/judgment-fulltext";
 import { enabledCourse } from "../../src/lib/course-store";
 import { createGetCaseTool } from "../../src/lib/tools/get-case";
 import { OUTSIDE_COURSE_CASE_LIST_ERROR } from "../../src/lib/course";
@@ -36,6 +37,8 @@ test(
       enabled: true,
     };
     assert.equal((await GET(new Request(url))).status, 401);
+    // This suite runs only against the dedicated local course test database.
+    await prisma.contentAdminLoginLimit.deleteMany({ where: { scope: "shared-dashboard" } });
     const session = await login(
       new Request(url + "/session", {
         method: "POST",
@@ -133,6 +136,10 @@ test(
     assert.deepEqual(
       result.cases[0].judgments.map((j) => j.id),
       [id - 1],
+    );
+    await assert.rejects(
+      getFulltext(id - 1, 0, 1, "none", 10, "0", "0", {}, code),
+      /Judgment document or requested language not found/,
     );
     const out = await tool.execute!(
       { judgment_id: id - 2, reference_direction: "none", reference_limit: 10 },

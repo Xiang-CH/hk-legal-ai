@@ -57,9 +57,10 @@ export function useConversations(course = "cle") {
       const next = [initial, ...list];
       setConversations(next.slice(0, MAX_CONVERSATIONS));
       setActiveId(id);
-      saveConversationList(next, course);
-      generatedId.current = id;
-      updateSessionUrl(id, true);
+      if (saveConversationList(next, course)) {
+        generatedId.current = id;
+        updateSessionUrl(id, true);
+      }
     } else {
       setConversations(list);
       setActiveId(requestedId);

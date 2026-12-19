@@ -179,7 +179,7 @@ export async function getFulltext(id:number,start:number,end:number,direction:"i
  judgmentDocumentSql(caseCourseCode), ... (caseCourseCode ? [id, selection.languageCode??null, caseCourseCode] : [id, selection.languageCode??null])));
  if(documents.length>1)throw new Error("Requested judgment language is ambiguous");
  const document=documents[0];
- if(!document) throw new Error(caseCourseCode ? "This judgment is not in the prescribed case list for this course, or the requested language is not on that list." : "Judgment document or requested language not found");
+ if(!document) throw new Error("Judgment document or requested language not found");
  document.url=new URL(document.url,"https://hklii.hk").href;
  const rows=_schema.array(paragraphSchema).parse(await prisma.$queryRawUnsafe<unknown>(
  'SELECT id::text,position,label,anchor,block_type,left(content,30000) AS content,length(content)>30000 AS truncated FROM judgment_paragraphs WHERE document_id=$1::bigint AND (($4::text IS NOT NULL AND label=$4) OR ($4::text IS NULL AND position BETWEEN $2 AND $3)) ORDER BY position LIMIT 100',document.id,start,end,selection.paragraphLabel??null));

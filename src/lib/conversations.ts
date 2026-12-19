@@ -67,18 +67,18 @@ export function loadConversationList(course = "cle"): ConversationMeta[] {
     .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
 }
 
-export function saveConversationList(list: ConversationMeta[], course = "cle"): void {
-  if (!isBrowser()) return;
-  // Drop message/draft keys of conversations that fall beyond the cap so
-  // repeated creation cannot leak stale keys into the store.
-  for (const dropped of list.slice(MAX_CONVERSATIONS)) {
-    deleteStoredMessages(dropped.id, course);
-  }
+export function saveConversationList(list: ConversationMeta[], course = "cle"): boolean {
+  if (!isBrowser()) return false;
   try {
     window.localStorage.setItem(listKey(course), JSON.stringify(list.slice(0, MAX_CONVERSATIONS)));
   } catch {
-    // Quota exceeded or unavailable — chat still works in memory.
+    return false;
   }
+  // Only evict old messages after the replacement list is durable.
+  for (const dropped of list.slice(MAX_CONVERSATIONS)) {
+    deleteStoredMessages(dropped.id, course);
+  }
+  return true;
 }
 
 export function loadActiveId(course = "cle"): string | null {

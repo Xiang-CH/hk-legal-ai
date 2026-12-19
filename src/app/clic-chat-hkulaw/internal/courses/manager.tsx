@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -50,11 +50,16 @@ export default function CourseManager({
     [notice, setNotice] = useState("");
   const [file, setFile] = useState<File | null>(null),
     [preview, setPreview] = useState<Preview | null>(null);
+  const lifetime = useRef<AbortController | null>(null);
   async function request<T>(init?: RequestInit, query = ""): Promise<T> {
+    const signal = lifetime.current?.signal;
+    signal?.throwIfAborted();
     const response = await fetch(endpoint + query, {
+      signal,
       ...init,
       cache: "no-store",
     });
+    signal?.throwIfAborted();
     if (response.status === 401) onExpired();
     const data = await response.json().catch(() => null);
     if (!response.ok || !data)
@@ -79,16 +84,17 @@ export default function CourseManager({
     setCourses(await request<AdminCourse[]>());
   }
   useEffect(() => {
-    let current = true;
+    const controller = new AbortController();
+    lifetime.current = controller;
     request<AdminCourse[]>()
       .then((data) => {
-        if (current) setCourses(data);
+        if (!controller.signal.aborted) setCourses(data);
       })
       .catch((e) => {
-        if (current) setError(e.message);
+        if (!controller.signal.aborted) setError(e.message);
       });
     return () => {
-      current = false;
+      controller.abort();
     };
     // Only restore the catalog when this authenticated view mounts.
     // eslint-disable-next-line react-hooks/exhaustive-deps

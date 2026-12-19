@@ -110,3 +110,11 @@ test("switching into a new course creates exactly one session owned by the desti
     assert.notEqual(source, destination);
   });
 });
+
+test("a failed storage write never publishes a new session ID", () => {
+  withStorage(() => {
+    window.localStorage.setItem = () => { throw new Error("quota exceeded"); };
+    assert.equal(sessionForSwitch("cp"), null);
+    assert.equal(resumeSession("cp"), null);
+  });
+});

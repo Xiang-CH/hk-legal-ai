@@ -44,7 +44,7 @@ export function courseChatApi(code: CourseCode): string {
 export function prescribedCaseListAddendum(scope: CourseScope): string {
 	return `${PRESCRIBED_CASE_LIST_HEADING}
 
-This chat can search only the prescribed ${scope.label} case list. search_judgments, case results from full_search, and get_case are limited to that list, including case references returned with a judgment. CLIC pages and legislation are not limited. If a case is not returned, or a tool says it is outside the prescribed list, tell the user that the case is not on the prescribed ${scope.label} case list. Do not describe that case from memory.`;
+This chat can search only the prescribed ${scope.label} case list. search_judgments, case results from full_search, and get_case are limited to that list, including case references returned with a judgment. CLIC pages and legislation are not limited. Only say a case is outside the prescribed list when a tool explicitly confirms it is excluded. If a search is empty, incomplete, times out, or fails to return the requested case or document, say you could not verify it. Do not describe unverified or excluded cases from memory.`;
 }
 
 /**
@@ -55,6 +55,6 @@ This chat can search only the prescribed ${scope.label} case list. search_judgme
 export function applyCourseInstructions(systemPrompt: string | undefined, scope: CourseScope): string | undefined {
 	if (!scope.restrictCases) return systemPrompt;
 	const base = systemPrompt ?? searchPrompt;
-	if (base.includes(PRESCRIBED_CASE_LIST_HEADING)) return base;
-	return `${base}\n\n${prescribedCaseListAddendum(scope)}`;
+	const addendum = prescribedCaseListAddendum(scope);
+	return base.includes(addendum) ? base : `${base}\n\n${addendum}`;
 }

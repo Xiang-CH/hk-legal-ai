@@ -441,8 +441,8 @@ export function resolveCourseCaseColumns(headers: string[], mapping: CourseCaseC
 }
 
 function sheetFromMapping(workbook: Workbook, mapping: CourseCaseColumnMapping) {
-	if (mapping.sheet === undefined) return workbook.worksheets[0];
-	return workbook.getWorksheet(mapping.sheet);
+	const sheet = mapping.sheet ?? 1;
+	return typeof sheet === "number" ? workbook.worksheets[sheet - 1] : workbook.getWorksheet(sheet);
 }
 
 /** Keep line breaks so a cell can hold more than one citation. Collapse spaces inside each line only. */
