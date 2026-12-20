@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import pg from "pg";
 import ExcelJS from "exceljs";
-import { parseIds, selection } from "../../src/lib/content-admin/schema";
+import { parseIds, selection, sessionTokenSchema } from "../../src/lib/content-admin/schema";
 import { readWorkbook } from "../../src/lib/content-admin/workbook";
 import {
   markdown,
@@ -67,6 +67,13 @@ after(async () => {
     await new Promise<void>((r) => provider.close(() => r()));
   }
 });
+test("dashboard session tokens use exactly 64 lowercase hex characters", () => {
+  assert.ok(sessionTokenSchema.safeParse("ab09".repeat(16)).success);
+  for (const token of ["A".repeat(64), "a".repeat(63), "a".repeat(65), "g".repeat(64)]) {
+    assert.equal(sessionTokenSchema.safeParse(token).success, false);
+  }
+});
+
 test("ranges are inclusive, deduplicated, bounded, and cannot overlap actions", () => {
   assert.deepEqual(parseIds("1–2,11; 14, 2"), [1, 2, 11, 14]);
   for (const value of ["3-1", "0", "foo", "1-501", "1.5", "1-2-3"])

@@ -6,6 +6,7 @@ import {
 } from "node:crypto";
 import { ZodError } from "zod";
 import type pg from "pg";
+import { sessionTokenSchema } from "./schema";
 import { withDatabase } from "./database";
 
 const SESSION_SECONDS = 2 * 60 * 60;
@@ -61,7 +62,9 @@ export function checkOrigin(request: Request) {
 }
 /** Only a server-issued session token can authenticate dashboard operations. */
 function sessionToken(request: Request) {
-  return /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? null;
+  const header = request.headers.get("authorization") ?? "";
+  const token = /^Bearer (.+)$/i.exec(header)?.[1];
+  return sessionTokenSchema.safeParse(token).data ?? null;
 }
 /** API access accepts a revocable session only; raw keys cannot bypass login throttling. */
 export async function authorize(request: Request) {

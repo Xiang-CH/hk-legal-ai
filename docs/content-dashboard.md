@@ -16,7 +16,7 @@ Every API request checks a server-side session and the current key version. The 
 
 ## Sessions and login protection
 
-Successful login returns a random bearer token in a non-cacheable response. Both panels share the token in page memory. Refreshing or opening another tab requires a new login. Tokens expire after two hours. Locking revokes the token on the server. No cookie or browser storage is used. PostgreSQL stores the token hash, key version and expiry. Mutating endpoints require an Origin header. By default its host must match the request host.
+Successful login returns a random bearer token in a non-cacheable response. Both panels share the token in page memory. Refreshing or opening another tab requires a new login. Tokens expire after two hours. Locking hides both panels immediately and requests server revocation. If confirmation fails, the page keeps the token in memory only for **Retry sign-out**. Retry before refreshing or closing the page, otherwise the server session may remain valid until expiry. No cookie or browser storage is used. PostgreSQL stores the token hash, key version and expiry. Mutating endpoints require an Origin header. By default its host must match the request host.
 
 When a reverse proxy rewrites Host, set `CLIC_ADMIN_ALLOWED_ORIGINS` in the Azure application settings to the public HTTPS origin staff use, for example `https://staff.example.org`. Separate multiple origins with commas. Use the exact browser origin, including any non-default port, without a path, wildcard or trailing slash. Restart the application after changing settings. The proxy must preserve Origin. Referer and Sec-Fetch-Site are optional, but explicit cross-site requests are rejected. This setting does not enable CORS.
 

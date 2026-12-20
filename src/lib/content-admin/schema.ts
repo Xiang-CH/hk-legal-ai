@@ -1,4 +1,5 @@
 import { z } from "zod";
+export const sessionTokenSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const actionSchema = z.enum(["add", "update", "delete"]);
 export const rowSchema = z.object({
   secondId: z.number().int().positive(),

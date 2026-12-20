@@ -10,6 +10,7 @@ import { adminFetch, readResponse } from "@/lib/content-admin/response";
 import { APP_BASE_PATH } from "@/lib/routes";
 import {
   historySchema,
+  sessionTokenSchema,
   selection,
   viewJobSchema,
   type ViewJob,
@@ -60,15 +61,31 @@ export default function ContentDashboard() {
   const courses = useSearchParams().get("tab") === "courses";
   const [key, setKey] = useState(""),
     [token, setToken] = useState("");
+  const [pendingLogout, setPendingLogout] = useState("");
   const { busy, error, request, attempt } = useAdminRequests(token, () => setToken(""));
   useEffect(() => {
     const clear = () => {
       setToken("");
+      setPendingLogout("");
       setKey("");
     };
     window.addEventListener("pagehide", clear);
     return () => window.removeEventListener("pagehide", clear);
   }, []);
+  function lock() {
+    const retiring = pendingLogout || token;
+    setPendingLogout(retiring);
+    setToken("");
+    void attempt(async () => {
+      const response = await adminFetch(api + "/session", retiring, {
+        method: "DELETE",
+        keepalive: true,
+      });
+      z.object({ authenticated: z.literal(false) }).parse(await readResponse(response));
+      setPendingLogout("");
+    });
+  }
+
   async function unlock() {
     await attempt(async () => {
       const result = await request(api + "/session", {
@@ -76,7 +93,7 @@ export default function ContentDashboard() {
         headers: { Authorization: "Bearer " + key },
       });
       setKey("");
-      setToken(z.object({ token: z.string().regex(/^[a-f0-9]{64}$/) }).parse(result).token);
+      setToken(z.object({ token: sessionTokenSchema }).parse(result).token);
     });
   }
   return (
@@ -101,19 +118,14 @@ export default function ContentDashboard() {
           {token && (
             <button
               className="text-sm underline"
-              onClick={() =>
-                void attempt(async () => {
-                  setToken("");
-                  await request(api + "/session", { method: "DELETE" });
-                })
-              }
+              onClick={lock}
               disabled={busy}
             >
               Lock dashboard
             </button>
           )}
         </div>
-        {error && (
+        {error && !pendingLogout && (
           <div
             role="alert"
             className="mb-6 rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-900"
@@ -121,7 +133,22 @@ export default function ContentDashboard() {
             {error}
           </div>
         )}
-        {!token ? (
+        {pendingLogout ? (
+          <section className="max-w-md rounded-lg border bg-white p-6">
+            <h2 className="text-lg font-semibold">Dashboard locked</h2>
+            {busy ? (
+              <p role="status">Ending the server session…</p>
+            ) : (
+              <>
+                <p role="alert" className="my-4 text-sm text-red-900">
+                  Could not confirm sign-out. The server session may still be active.
+                  Retry before closing this page.
+                </p>
+                <button className={button} onClick={lock}>Retry sign-out</button>
+              </>
+            )}
+          </section>
+        ) : !token ? (
           <form
             className="max-w-md rounded-lg border border-neutral-200 bg-white p-4 sm:p-6"
             onSubmit={(e) => {
