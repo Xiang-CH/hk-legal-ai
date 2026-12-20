@@ -1,10 +1,6 @@
-import ContentDashboard from "../content/dashboard";
-
-export const metadata = {
-  title: "Course management | CLIC Chat",
-  robots: { index: false, follow: false },
-};
+import { redirect } from "next/navigation";
+import { APP_BASE_PATH } from "@/lib/routes";
 
 export default function Page() {
-  return <ContentDashboard courses />;
+  redirect(APP_BASE_PATH + "/internal/content?tab=courses");
 }

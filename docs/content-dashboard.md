@@ -1,6 +1,8 @@
-# Internal CLIC content dashboard
+# CLIC administration
 
 Route: `/clic-chat-hkulaw/internal/content`.
+
+Use **CLIC content** for knowledge base imports and **Courses** for course visibility and case lists. The old `/clic-chat-hkulaw/internal/courses` URL redirects to the Courses tab. Locking the dashboard signs out of both sections and clears drafts.
 
 Staff unlock the page with the shared admin key, upload an Excel content list, and enter page numbers for Add, Update and Delete. Numbers use the EN sheet's column C (`2nd_id`), including both ends of ranges such as `2759–2973`. Other languages are outside this first version.
 

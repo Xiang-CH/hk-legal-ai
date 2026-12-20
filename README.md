@@ -226,7 +226,7 @@ Apply the staff session, course membership and course catalog migrations
 Use the same `CLIC_CONTENT_ADMIN_TOKEN` as the [content dashboard](docs/content-dashboard.md).
 The migration enables CLE and CP. CP returns no cases until its list is loaded.
 
-1. Open `/clic-chat-hkulaw/internal/courses`, or choose **Manage courses** in the content dashboard.
+1. Open `/clic-chat-hkulaw/internal/content`, sign in and select **Courses**.
 2. Choose **New course**, enter a name and a permanent lowercase code, then choose full database or prescribed list. New courses start hidden. CLE and CP have fixed search scopes.
 3. For restricted courses, open **Case list** and download the Excel template. Put one case per row on the first sheet. Use Neutral Citation, Parallel Citation or Citation Alias. Upload a .xlsx file up to 4 MB and 5,000 rows.
 4. Review the matches and fix all unmatched or ambiguous rows. **Confirm import** replaces only this course’s list in a transaction. Repeated judgment IDs are stored once. An empty workbook cannot clear the list.
