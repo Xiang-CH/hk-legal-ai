@@ -40,7 +40,20 @@ export function checkOrigin(request: Request) {
   const host = request.headers.get("host") ?? new URL(request.url).host;
   let matches = false;
   try {
-    matches = origin !== null && new URL(origin).host === host;
+    if (origin) {
+      const source = new URL(origin);
+      const referer = request.headers.get("referer");
+      // The public proxy can replace Host. Require browser Fetch Metadata and
+      // a matching HTTPS referrer in that case, never a forwarded host alone.
+      matches =
+        source.origin === origin &&
+        (source.protocol === "https:" || source.protocol === "http:") &&
+        (source.host === host ||
+          (source.protocol === "https:" &&
+            request.headers.get("sec-fetch-site") === "same-origin" &&
+            !!referer &&
+            new URL(referer).origin === origin));
+    }
   } catch {
     /* Invalid origins fail closed. */
   }

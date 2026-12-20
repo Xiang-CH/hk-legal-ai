@@ -118,6 +118,32 @@ test("admin authorization rejects raw keys and mutation requests without same or
     }),
   );
 });
+test("admin mutations behind a host-rewriting proxy require same-origin browser evidence", () => {
+  const request = (overrides: Record<string, string> = {}) =>
+    new Request("https://backend.example/api", {
+      method: "POST",
+      headers: {
+        Origin: "https://staff.example",
+        Referer: "https://staff.example/clic-chat-hkulaw/internal/content",
+        "Sec-Fetch-Site": "same-origin",
+        ...overrides,
+      },
+    });
+  checkOrigin(request());
+  const rejected: Record<string, string>[] = [
+    { "Sec-Fetch-Site": "same-site" },
+    { "Sec-Fetch-Site": "cross-site" },
+    { "Sec-Fetch-Site": "", "X-Forwarded-Host": "staff.example" },
+    { Referer: "https://other.example/" },
+    { Referer: "" },
+    { Origin: "null" },
+    { Origin: "https://staff.example/path" },
+    { Origin: "http://staff.example", Referer: "http://staff.example/" },
+  ];
+  for (const headers of rejected) {
+    assert.throws(() => checkOrigin(request(headers)), /Cross-origin/);
+  }
+});
 test("Excel maps column C, rich text and missing nid without using row numbers", async () => {
   const w = new ExcelJS.Workbook(),
     s = w.addWorksheet("EN");
