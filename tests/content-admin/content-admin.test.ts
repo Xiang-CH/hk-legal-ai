@@ -17,7 +17,6 @@ import {
   checkOrigin,
   login,
   logout,
-  SESSION_COOKIE,
   ContentError,
   failure,
 } from "../../src/lib/content-admin/auth";
@@ -591,7 +590,7 @@ test(
 );
 
 test(
-  "sessions survive reload, expire, revoke on logout and key rotation",
+  "sessions require a bearer token, expire, revoke on logout and key rotation",
   live,
   async () => {
     await db.query(
@@ -604,15 +603,18 @@ test(
       headers: { Origin: "http://localhost", Authorization: "Bearer " + key },
     });
     const token = await login(db, loginRequest);
+    await assert.rejects(authorize(new Request("http://localhost/api", {
+      headers: { Cookie: "clic_content_admin_session=" + token },
+    })), /Please sign in/);
     const request = () =>
       new Request("http://localhost/api", {
-        headers: { Cookie: SESSION_COOKIE + "=" + token },
+        headers: { Authorization: "Bearer " + token },
       });
     await authorize(request());
     await authorize(request());
     const stored = (
       await db.query(
-        "SELECT token_hash,expires_at > now()+interval '6 days' AS lasting FROM content_admin_sessions",
+        "SELECT token_hash,expires_at BETWEEN now()+interval '119 minutes' AND now()+interval '2 hours' AS lasting FROM content_admin_sessions",
       )
     ).rows[0];
     assert.notEqual(stored.token_hash, token);
@@ -620,7 +622,7 @@ test(
     await assert.rejects(
       authorize(
         new Request("http://localhost/api", {
-          headers: { Cookie: SESSION_COOKIE + "=" + "a".repeat(64) },
+          headers: { Authorization: "Bearer " + "a".repeat(64) },
         }),
       ),
       /expired/,
@@ -632,18 +634,19 @@ test(
       "UPDATE content_admin_sessions SET expires_at=now()-interval '1 second'",
     );
     await assert.rejects(authorize(request()), /expired/);
+    for (let i = 0; i < 6; i++) await login(db, loginRequest);
     const second = await login(db, loginRequest);
-    const cookie = SESSION_COOKIE + "=" + second;
+    const authorization = "Bearer " + second;
     await logout(
       db,
       new Request("http://localhost/api", {
         method: "DELETE",
-        headers: { Origin: "http://localhost", Cookie: cookie },
+        headers: { Origin: "http://localhost", authorization },
       }),
     );
     await assert.rejects(
       authorize(
-        new Request("http://localhost/api", { headers: { Cookie: cookie } }),
+        new Request("http://localhost/api", { headers: { authorization } }),
       ),
       /expired/,
     );
@@ -707,7 +710,7 @@ test(
       assert.equal(results.filter((s) => s === 429).length, 15);
       await authorize(
         new Request("http://localhost/api", {
-          headers: { Cookie: SESSION_COOKIE + "=" + existingToken },
+          headers: { Authorization: "Bearer " + existingToken },
         }),
       );
       const correct = new Request("http://localhost/api", {
@@ -728,7 +731,7 @@ test(
       assert.equal(
         (await db.query("SELECT attempts FROM content_admin_login_limits"))
           .rows[0].attempts,
-        1,
+        0,
       );
     } finally {
       await Promise.all(clients.map((c) => c.end()));
@@ -823,7 +826,7 @@ test(
       );
     const request = (query = "") =>
       new Request("http://localhost/api" + query, {
-        headers: { Cookie: SESSION_COOKIE + "=" + token },
+        headers: { Authorization: "Bearer " + token },
       });
     const first = historySchema.parse(await (await GET(request())).json());
     assert.equal(first.jobs.length, 20);

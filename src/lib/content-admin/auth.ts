@@ -8,8 +8,7 @@ import { ZodError } from "zod";
 import type pg from "pg";
 import { withDatabase } from "./database";
 
-export const SESSION_COOKIE = "clic_content_admin_session";
-export const SESSION_SECONDS = 7 * 24 * 60 * 60;
+const SESSION_SECONDS = 2 * 60 * 60;
 export class ContentError extends Error {
   constructor(
     message: string,
@@ -31,10 +30,10 @@ function hash(value: string) {
 }
 function keyVersion(key: string) {
   return createHmac("sha256", key)
-    .update("clic-content-admin-session-v1")
+    .update("clic-content-admin-session-v2")
     .digest("hex");
 }
-/** Cookie-authenticated mutations require a direct host match or a configured public proxy origin. */
+/** Admin mutations require a direct host match or a configured public proxy origin. */
 export function checkOrigin(request: Request) {
   const origin = request.headers.get("origin");
   const host = request.headers.get("host") ?? new URL(request.url).host;
@@ -60,15 +59,9 @@ export function checkOrigin(request: Request) {
   )
     throw new ContentError("Cross-origin requests are not allowed.", 403);
 }
-/** Accept only the server-issued opaque token format from the scoped session cookie. */
+/** Only a server-issued session token can authenticate dashboard operations. */
 function sessionToken(request: Request) {
-  const value = request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith(SESSION_COOKIE + "="))
-    ?.slice(SESSION_COOKIE.length + 1);
-  return value && /^[a-f0-9]{64}$/.test(value) ? value : null;
+  return /^Bearer ([a-f0-9]{64})$/i.exec(request.headers.get("authorization") ?? "")?.[1] ?? null;
 }
 /** API access accepts a revocable session only; raw keys cannot bypass login throttling. */
 export async function authorize(request: Request) {
@@ -100,7 +93,7 @@ export async function login(db: pg.Client, request: Request) {
       attempts=CASE WHEN content_admin_login_limits.reset_at <= now() THEN 1 ELSE content_admin_login_limits.attempts+1 END,
       reset_at=CASE WHEN content_admin_login_limits.reset_at <= now() THEN now()+interval '1 hour' ELSE content_admin_login_limits.reset_at END
     WHERE content_admin_login_limits.reset_at <= now() OR content_admin_login_limits.attempts < 5
-    RETURNING attempts`);
+    RETURNING reset_at::text AS window_end`);
   if (!limit.rowCount) {
     const reset = await db.query(
       "SELECT greatest(1,ceil(extract(epoch FROM (reset_at-now()))))::int AS seconds FROM content_admin_login_limits WHERE scope='shared-dashboard'",
@@ -122,6 +115,11 @@ export async function login(db: pg.Client, request: Request) {
     )
   )
     throw new ContentError("Invalid admin access key.", 401);
+  // Return only this successful reservation, never a failure or a newer window.
+  await db.query(
+    "UPDATE content_admin_login_limits SET attempts=attempts-1 WHERE scope='shared-dashboard' AND reset_at=$1::timestamptz AND attempts>0",
+    [limit.rows[0].window_end],
+  );
   const token = randomBytes(32).toString("hex");
   await db.query(
     "DELETE FROM content_admin_sessions WHERE expires_at <= now()",

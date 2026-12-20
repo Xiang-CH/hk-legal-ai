@@ -16,3 +16,17 @@ export async function readResponse(response: Response): Promise<unknown> {
     );
   return data;
 }
+
+/** The token lives only in the current dashboard instance. */
+export function adminFetch(path: string, token: string, init?: RequestInit) {
+  const headers = new Headers(init?.headers);
+  if (token) headers.set("Authorization", "Bearer " + token);
+  return fetch(path, {
+    ...init,
+    headers,
+    mode: "same-origin",
+    credentials: "omit",
+    redirect: "error",
+    cache: "no-store",
+  });
+}
