@@ -34,13 +34,22 @@ function keyVersion(key: string) {
     .update("clic-content-admin-session-v1")
     .digest("hex");
 }
-/** Cookie-authenticated mutations require an explicit same-origin browser request. */
+/** Cookie-authenticated mutations require a direct host match or a configured public proxy origin. */
 export function checkOrigin(request: Request) {
   const origin = request.headers.get("origin");
   const host = request.headers.get("host") ?? new URL(request.url).host;
   let matches = false;
   try {
-    matches = origin !== null && new URL(origin).host === host;
+    if (origin) {
+      const source = new URL(origin);
+      const allowed = process.env.CLIC_ADMIN_ALLOWED_ORIGINS?.split(",").some(
+        (entry) => entry.trim() === origin,
+      );
+      matches =
+        source.origin === origin &&
+        (source.protocol === "https:" || source.protocol === "http:") &&
+        (source.host === host || (source.protocol === "https:" && !!allowed));
+    }
   } catch {
     /* Invalid origins fail closed. */
   }

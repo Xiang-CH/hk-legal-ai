@@ -118,6 +118,45 @@ test("admin authorization rejects raw keys and mutation requests without same or
     }),
   );
 });
+test("proxy admin requests require an explicitly listed HTTPS origin", (t) => {
+  const previous = process.env.CLIC_ADMIN_ALLOWED_ORIGINS;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CLIC_ADMIN_ALLOWED_ORIGINS;
+    else process.env.CLIC_ADMIN_ALLOWED_ORIGINS = previous;
+  });
+  const request = (origin: string, headers: Record<string, string> = {}) =>
+    new Request("https://backend.example/api", {
+      method: "POST",
+      headers: { Origin: origin, ...headers },
+    });
+  const staff = "https://staff.example";
+  delete process.env.CLIC_ADMIN_ALLOWED_ORIGINS;
+  assert.throws(() => checkOrigin(request(staff, {
+    Referer: staff + "/dashboard",
+    "Sec-Fetch-Site": "same-origin",
+    "X-Forwarded-Host": "staff.example",
+  })), /Cross-origin/);
+
+  process.env.CLIC_ADMIN_ALLOWED_ORIGINS =
+    "https://other.example:8443, https://staff.example ,http://unsafe.example";
+  checkOrigin(request(staff));
+  checkOrigin(request("https://other.example:8443"));
+  checkOrigin(request("https://backend.example"));
+  for (const origin of [
+    "https://staff.example.attacker.test",
+    "https://sub.staff.example",
+    "https://other.example",
+    "http://unsafe.example",
+    staff + "/path",
+    "null",
+  ]) {
+    assert.throws(() => checkOrigin(request(origin)), /Cross-origin/);
+  }
+  assert.throws(
+    () => checkOrigin(request(staff, { "Sec-Fetch-Site": "cross-site" })),
+    /Cross-origin/,
+  );
+});
 test("Excel maps column C, rich text and missing nid without using row numbers", async () => {
   const w = new ExcelJS.Workbook(),
     s = w.addWorksheet("EN");
