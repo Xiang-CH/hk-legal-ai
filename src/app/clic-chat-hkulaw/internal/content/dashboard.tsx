@@ -6,10 +6,11 @@ import Link from "next/link";
 import CourseManager from "../courses/manager";
 import ContentDiff from "./content-diff";
 import { z } from "zod";
-import { readResponse } from "@/lib/content-admin/response";
+import { adminFetch, readResponse } from "@/lib/content-admin/response";
 import { APP_BASE_PATH } from "@/lib/routes";
 import {
   historySchema,
+  sessionTokenSchema,
   selection,
   viewJobSchema,
   type ViewJob,
@@ -22,7 +23,7 @@ const field =
   "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-base sm:text-sm text-neutral-900 focus:outline-2 focus:outline-offset-2 focus:outline-neutral-800 disabled:opacity-50";
 const button =
   "rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-40 hover:bg-neutral-700";
-function useAdminRequests(onExpired: () => void) {
+function useAdminRequests(token: string, onExpired: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const lifetime = useRef<AbortController | null>(null);
@@ -34,7 +35,7 @@ function useAdminRequests(onExpired: () => void) {
 
   async function request(path: string, init?: RequestInit) {
     const signal = lifetime.current?.signal;
-    const response = await fetch(path, { ...init, signal, cache: "no-store" });
+    const response = await adminFetch(path, token, { ...init, signal });
     signal?.throwIfAborted();
     if (response.status === 401) onExpired();
     return readResponse(response);
@@ -52,53 +53,47 @@ function useAdminRequests(onExpired: () => void) {
       if (!signal?.aborted) setBusy(false);
     }
   }
-  return { busy, error, setError, request, attempt };
+  return { busy, error, request, attempt };
 }
 
 /** Coordinate staff login, workbook selection and resumable imports without storing the shared key. */
 export default function ContentDashboard() {
   const courses = useSearchParams().get("tab") === "courses";
   const [key, setKey] = useState(""),
-    [unlocked, setUnlocked] = useState(false),
-    [checkingSession, setCheckingSession] = useState(true);
-  const { busy, error, setError, request, attempt } = useAdminRequests(() => setUnlocked(false));
+    [token, setToken] = useState("");
+  const [pendingLogout, setPendingLogout] = useState("");
+  const { busy, error, request, attempt } = useAdminRequests(token, () => setToken(""));
   useEffect(() => {
-    let cancelled = false;
-    /** Restore an existing cookie session, ignoring results after unmount. */
-    async function restoreSession() {
-      try {
-        const response = await fetch(api + "/session", {
-          cache: "no-store",
-          credentials: "same-origin",
-        });
-        if (response.status === 401) return;
-        await readResponse(response);
-        if (!cancelled) setUnlocked(true);
-      } catch (error) {
-        if (!cancelled)
-          setError(
-            error instanceof Error
-              ? error.message
-              : "Could not restore your session.",
-          );
-      } finally {
-        if (!cancelled) setCheckingSession(false);
-      }
-    }
-    void restoreSession();
-    return () => {
-      cancelled = true;
+    const clear = () => {
+      setToken("");
+      setPendingLogout("");
+      setKey("");
     };
-  }, [setError]);
-  /** Exchange the shared key for a persistent session and immediately clear the key from memory. */
+    window.addEventListener("pagehide", clear);
+    return () => window.removeEventListener("pagehide", clear);
+  }, []);
+  function lock() {
+    const retiring = pendingLogout || token;
+    setPendingLogout(retiring);
+    setToken("");
+    void attempt(async () => {
+      const response = await adminFetch(api + "/session", retiring, {
+        method: "DELETE",
+        keepalive: true,
+      });
+      z.object({ authenticated: z.literal(false) }).parse(await readResponse(response));
+      setPendingLogout("");
+    });
+  }
+
   async function unlock() {
     await attempt(async () => {
-      await request(api + "/session", {
+      const result = await request(api + "/session", {
         method: "POST",
         headers: { Authorization: "Bearer " + key },
       });
       setKey("");
-      setUnlocked(true);
+      setToken(z.object({ token: sessionTokenSchema }).parse(result).token);
     });
   }
   return (
@@ -120,23 +115,17 @@ export default function ContentDashboard() {
               CLIC administration
             </h1>
           </div>
-          {unlocked && (
+          {token && (
             <button
               className="text-sm underline"
-              onClick={() =>
-                void attempt(async () => {
-                  await request(api + "/session", { method: "DELETE" });
-                  setKey("");
-                  setUnlocked(false);
-                })
-              }
+              onClick={lock}
               disabled={busy}
             >
               Lock dashboard
             </button>
           )}
         </div>
-        {error && (
+        {error && !pendingLogout && (
           <div
             role="alert"
             className="mb-6 rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-900"
@@ -144,11 +133,22 @@ export default function ContentDashboard() {
             {error}
           </div>
         )}
-        {checkingSession ? (
-          <p role="status" className="text-sm text-neutral-600">
-            Checking your session…
-          </p>
-        ) : !unlocked ? (
+        {pendingLogout ? (
+          <section className="max-w-md rounded-lg border bg-white p-6">
+            <h2 className="text-lg font-semibold">Dashboard locked</h2>
+            {busy ? (
+              <p role="status">Ending the server session…</p>
+            ) : (
+              <>
+                <p role="alert" className="my-4 text-sm text-red-900">
+                  Could not confirm sign-out. The server session may still be active.
+                  Retry before closing this page.
+                </p>
+                <button className={button} onClick={lock}>Retry sign-out</button>
+              </>
+            )}
+          </section>
+        ) : !token ? (
           <form
             className="max-w-md rounded-lg border border-neutral-200 bg-white p-4 sm:p-6"
             onSubmit={(e) => {
@@ -170,24 +170,23 @@ export default function ContentDashboard() {
               required
             />
             <p className="mt-2 text-xs text-neutral-500">
-              Stay signed in on this browser for 7 days. Lock the dashboard to
-              sign out.
+              Sign in again after refreshing or reopening this page. Sessions last up to two hours.
             </p>
             <button className={button + " mt-5"} disabled={busy}>
               {busy ? "Checking access…" : "Open dashboard"}
             </button>
           </form>
         ) : (
-          <Workspace courses={courses} onExpired={() => setUnlocked(false)} />
+          <Workspace courses={courses} token={token} onExpired={() => setToken("")} />
         )}
       </div>
     </main>
   );
 }
 
-type SessionProps = { onExpired: () => void };
+type SessionProps = { token: string; onExpired: () => void };
 
-function Workspace({ courses, onExpired }: SessionProps & { courses: boolean }) {
+function Workspace({ courses, token, onExpired }: SessionProps & { courses: boolean }) {
   // Keep each visited panel mounted so switching preserves drafts and file inputs.
   const [visited, setVisited] = useState({ courses, content: !courses });
   return (
@@ -219,16 +218,16 @@ function Workspace({ courses, onExpired }: SessionProps & { courses: boolean }) 
         })}
       </nav>
       <div hidden={courses}>
-        {(!courses || visited.content) && <ContentImports onExpired={onExpired} />}
+        {(!courses || visited.content) && <ContentImports token={token} onExpired={onExpired} />}
       </div>
       <div hidden={!courses}>
-        {(courses || visited.courses) && <CourseManager onExpired={onExpired} />}
+        {(courses || visited.courses) && <CourseManager token={token} onExpired={onExpired} />}
       </div>
     </>
   );
 }
 
-function ContentImports({ onExpired }: SessionProps) {
+function ContentImports({ token, onExpired }: SessionProps) {
   const [history, setHistory] = useState<History>([]),
     [historyCursor, setHistoryCursor] = useState<string | null>(null);
   const [workbook, setWorkbook] = useState<Workbook | null>(null),
@@ -239,7 +238,7 @@ function ContentImports({ onExpired }: SessionProps) {
   const [job, setJob] = useState<ViewJob | null>(null),
     [filter, setFilter] = useState("all");
   const active = useRef(false);
-  const { busy, error, request, attempt } = useAdminRequests(onExpired);
+  const { busy, error, request, attempt } = useAdminRequests(token, onExpired);
   useEffect(() => {
     void attempt(refresh);
     return () => {

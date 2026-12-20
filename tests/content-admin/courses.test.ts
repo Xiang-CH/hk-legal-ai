@@ -49,9 +49,10 @@ test(
       }),
     );
     assert.equal(session.status, 200);
+    assert.equal(session.headers.has("set-cookie"), false);
     const headers = {
       origin,
-      cookie: session.headers.get("set-cookie")!.split(";")[0],
+      authorization: "Bearer " + (await session.json()).token,
     };
     const write = (version: number, enabled = true) =>
       POST(

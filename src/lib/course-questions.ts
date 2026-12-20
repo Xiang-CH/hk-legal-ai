@@ -7,27 +7,27 @@ export function courseQuestions(course: CourseScope): Question[] {
     case "cle":
       return [
         {
-          title: "My landlord kept my deposit",
-          label: "How can I get it back?",
-          action: "I moved out of my flat in Hong Kong and my landlord kept my deposit for repairs. What evidence should I collect, and how can I challenge the deductions?",
+          title: "Interviewing a client",
+          label: "What questions should I ask in a tenancy dispute?",
+          action: "I’m a Hong Kong law clinic student interviewing a tenant whose landlord kept the deposit for repairs. Help me plan the interview. Start with open questions, then suggest follow-ups about the timeline, evidence and the client’s goals. Focus on gathering facts without giving legal advice.",
         },
         {
-          title: "My employer owes me wages",
-          label: "Where can I get help?",
-          action: "My employer in Hong Kong has not paid my final wages. What records should I keep, and where can I bring a claim?",
+          title: "Preparing a case summary",
+          label: "How do I identify the key facts and legal issues?",
+          action: "A client says their employer owes them final wages but the employer disputes the hours worked. Help me prepare a case summary for my supervising lawyer in Hong Kong. Separate reported facts, disputed points, missing evidence and legal issues to research. Do not invent facts.",
         },
       ];
     case "cp":
       return [
         {
           title: "Default or summary judgment?",
-          label: "Compare two ways to resolve a claim before trial.",
-          action: "In Hong Kong civil procedure, how does the claimant’s next step differ if the defendant files no defence or files a defence that appears to have no merit? Compare default and summary judgment using the prescribed cases.",
+          label: "When can a claim be resolved without trial?",
+          action: "In Hong Kong civil procedure, compare default and summary judgment. How would the claimant’s options differ if no defence was filed or a defence appears to have no merit? Explain the procedural requirements using the applicable rules. Cite only relevant prescribed cases and say if none can be verified.",
         },
         {
-          title: "Setting aside a default judgment",
-          label: "What if the writ went to an old address?",
-          action: "A defendant learns of a default judgment after the writ was sent to an old address. How should the court assess service and the application to set aside the judgment? Use the prescribed cases to explain the distinction between regular and irregular judgments.",
+          title: "Discovery of documents",
+          label: "Which documents must a party disclose?",
+          action: "In Hong Kong civil proceedings, a party has emails that undermine its claim and confidential correspondence with its lawyer. Explain how to assess relevance, discovery and privilege under the applicable rules. Distinguish listing documents from allowing inspection. Cite only relevant prescribed cases and say if none can be verified.",
         },
       ];
     default: {

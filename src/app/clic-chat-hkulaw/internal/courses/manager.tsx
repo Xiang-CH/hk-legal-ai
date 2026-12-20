@@ -10,6 +10,7 @@ import {
   Settings2,
   Upload,
 } from "lucide-react";
+import { adminFetch } from "@/lib/content-admin/response";
 import { APP_BASE_PATH } from "@/lib/routes";
 import type {
   AdminCourse,
@@ -35,8 +36,10 @@ const empty: AdminCourse = {
 };
 
 export default function CourseManager({
+  token,
   onExpired,
 }: {
+  token: string;
   onExpired: () => void;
 }) {
   const [courses, setCourses] = useState<AdminCourse[] | null>(null);
@@ -54,7 +57,7 @@ export default function CourseManager({
   async function request<T>(init?: RequestInit, query = ""): Promise<T> {
     const signal = lifetime.current?.signal;
     signal?.throwIfAborted();
-    const response = await fetch(endpoint + query, {
+    const response = await adminFetch(endpoint + query, token, {
       signal,
       ...init,
       cache: "no-store",
