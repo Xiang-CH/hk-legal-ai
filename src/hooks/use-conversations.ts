@@ -8,6 +8,7 @@ import {
   deleteStoredMessages,
   loadConversationList,
   newConversationId,
+  saveActiveId,
   saveConversationList,
   type ConversationMeta,
 } from "@/lib/conversations";
@@ -19,20 +20,31 @@ function updateSessionUrl(id: string, replace = false) {
   else window.history.pushState(null, "", url);
 }
 
-export function useConversations() {
+export function useConversations(course = "cle") {
   const requestedId = useSearchParams().get("sessionId");
   const hydratedRequest = useRef<string | null | undefined>(undefined);
+  const generatedId = useRef<string | null>(null);
   const [conversations, setConversations] = useState<ConversationMeta[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+
+  useEffect(() => {
+    if (activeId) saveActiveId(activeId, course);
+  }, [activeId, course]);
 
   // The URL owns selection, including browser Back/Forward. A bare or unknown
   // session URL starts a new chat instead of resuming the last browser session.
   /* eslint-disable react-hooks/set-state-in-effect -- client-only hydration */
   useEffect(() => {
-    if (hydratedRequest.current === requestedId) return;
-    hydratedRequest.current = requestedId;
-    const list = loadConversationList();
+    const hydrationKey = `${course}\n${requestedId ?? ""}`;
+    if (hydratedRequest.current === hydrationKey) return;
+    hydratedRequest.current = hydrationKey;
+    if (requestedId && requestedId === generatedId.current) {
+      generatedId.current = null;
+      return;
+    }
+    generatedId.current = null;
+    const list = loadConversationList(course);
     if (!requestedId || !list.some((c) => c.id === requestedId)) {
       const id = newConversationId();
       const now = Date.now();
@@ -45,15 +57,16 @@ export function useConversations() {
       const next = [initial, ...list];
       setConversations(next.slice(0, MAX_CONVERSATIONS));
       setActiveId(id);
-      saveConversationList(next);
-      hydratedRequest.current = id;
-      updateSessionUrl(id, true);
+      if (saveConversationList(next, course)) {
+        generatedId.current = id;
+        updateSessionUrl(id, true);
+      }
     } else {
       setConversations(list);
       setActiveId(requestedId);
     }
     setIsLoaded(true);
-  }, [requestedId]);
+  }, [requestedId, course]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const createConversation = useCallback(() => {
@@ -66,24 +79,24 @@ export function useConversations() {
       updatedAt: now,
     };
     const next = [meta, ...conversations];
-    saveConversationList(next);
+    saveConversationList(next, course);
     setConversations(next.slice(0, MAX_CONVERSATIONS));
     setActiveId(id);
-    hydratedRequest.current = id;
+    hydratedRequest.current = `${course}\n${id}`;
     updateSessionUrl(id);
     return id;
-  }, [conversations]);
+  }, [conversations, course]);
 
   const selectConversation = useCallback((id: string) => {
     if (id === activeId || !conversations.some((c) => c.id === id)) return;
     setActiveId(id);
-    hydratedRequest.current = id;
+    hydratedRequest.current = `${course}\n${id}`;
     updateSessionUrl(id);
-  }, [activeId, conversations]);
+  }, [activeId, conversations, course]);
 
   const deleteConversation = useCallback(
     (id: string) => {
-      deleteStoredMessages(id);
+      deleteStoredMessages(id, course);
       const next = conversations.filter((c) => c.id !== id);
       if (next.length === 0) {
         const freshId = newConversationId();
@@ -96,23 +109,23 @@ export function useConversations() {
         };
         setConversations([fresh]);
         setActiveId(freshId);
-        saveConversationList([fresh]);
-        hydratedRequest.current = freshId;
+        saveConversationList([fresh], course);
+        hydratedRequest.current = `${course}\n${freshId}`;
         updateSessionUrl(freshId, true);
         return;
       }
       setConversations(next);
-      saveConversationList(next);
+      saveConversationList(next, course);
       if (activeId === id) {
         const fallback = next[0];
         if (fallback) {
           setActiveId(fallback.id);
-          hydratedRequest.current = fallback.id;
+          hydratedRequest.current = `${course}\n${fallback.id}`;
           updateSessionUrl(fallback.id, true);
         }
       }
     },
-    [conversations, activeId],
+    [conversations, activeId, course],
   );
 
   /** Bump updatedAt and optionally refresh an untitled conversation's title. */
@@ -131,12 +144,12 @@ export function useConversations() {
       });
       if (changed) {
         const sorted = [...next].sort((a, b) => b.updatedAt - a.updatedAt);
-        saveConversationList(sorted);
+        saveConversationList(sorted, course);
         return sorted;
       }
       return prev;
     });
-  }, []);
+  }, [course]);
 
   return {
     conversations,

@@ -19,34 +19,12 @@ import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { MyUIMessage } from "@/lib/types";
 
-const suggestedActionsChat = [
-  {
-    title: "Punishment for copyright infringement",
-    label: "in Hong Kong",
-    action: "What is the punishment for copyright infringement?",
-  },
-  {
-    title: "Definition of illegal importation",
-    label: "of foreign goods",
-    action: "What count as illegal importation of foreign goods?",
-  },
-];
-
-const suggestedActionsConsult = [
-  {
-    title: "Consult on rent disputes",
-    label: "in Hong Kong",
-    action: "I want to consult on rent disputes between tenants and landlords.",
-  },
-  {
-    title: "Consult on employment disputes",
-    label: "in Hong Kong",
-    action: "I want to consult on employment disputes between employers and employees.",
-  },
-]
+import type { CourseScope } from "@/lib/course";
+import { courseQuestions } from "@/lib/course-questions";
 
 export function MultimodalInput({
-  chatId,
+  course,
+  courseSelector,
   draftId,
   input,
   setInput,
@@ -58,7 +36,8 @@ export function MultimodalInput({
   handleSubmit,
   className,
 }: {
-  chatId: string;
+  course: CourseScope;
+  courseSelector: React.ReactNode;
   draftId?: string;
   input: string;
   setInput: (value: string) => void;
@@ -75,21 +54,29 @@ export function MultimodalInput({
   className?: string;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const suggestedActions = chatId === "001" ? suggestedActionsChat : suggestedActionsConsult;
+  const suggestedActions = courseQuestions(course);
   const { width } = useWindowSize();
 
+  // Reflow when the viewport or sidebar changes the available line width.
   useEffect(() => {
-    if (textareaRef.current) {
+    const field = textareaRef.current;
+    if (!field) return;
+    let lastWidth = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === lastWidth) return;
+      lastWidth = entry.contentRect.width;
       adjustHeight();
-    }
+    });
+    observer.observe(field);
+    return () => observer.disconnect();
   }, []);
 
-  const adjustHeight = () => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = "auto";
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight + 2}px`;
-    }
-  };
+  function adjustHeight() {
+    const field = textareaRef.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = field.scrollHeight + "px";
+  }
 
   // Drafts are namespaced per conversation so switching chats restores each draft.
   const storageKey = draftId ? `clic-chat:draft:${draftId}` : "input";
@@ -165,17 +152,16 @@ export function MultimodalInput({
               exit={{ opacity: 0, y: 20 }}
               transition={{ delay: 0.05 * index }}
               key={`suggested-action-${suggestedAction.title}-${index}`}
-              className={index > 1 ? "hidden sm:block max-w-full" : "block max-w-full"}
+              className="min-w-0"
             >
               <Button
+                type="button"
                 variant="ghost"
-                onClick={async () => {
-                  sendMessage(suggestedAction.action);
-                }}
-                className="text-left border rounded-xl px-4 py-3.5 text-sm flex-1 gap-0 md:gap-1 flex-col w-full h-auto justify-start items-start break-words"
+                onClick={() => sendMessage(suggestedAction.action)}
+                className="text-left border rounded-xl px-4 py-3.5 text-sm flex-1 gap-0 md:gap-1 flex-col w-full h-full justify-start items-start whitespace-normal wrap-anywhere"
               >
-                <span className="font-medium">{suggestedAction.title}</span>
-                <span className="text-muted-foreground whitespace-normal">
+                <span className="max-w-full font-medium">{suggestedAction.title}</span>
+                <span className="max-w-full text-muted-foreground whitespace-normal">
                   {suggestedAction.label}
                 </span>
               </Button>
@@ -184,54 +170,59 @@ export function MultimodalInput({
         </div>
       )}
 
-      <Textarea
-        ref={textareaRef}
-        placeholder="Send a message..."
-        value={input}
-        onChange={handleInput}
-        className={cn(
-          "min-h-[24px] max-h-[calc(75dvh)] overflow-hidden resize-none rounded-xl !text-base bg-muted",
-          className,
-        )}
-        rows={3}
-        autoFocus
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
+      <div className="min-w-0 rounded-xl border border-input bg-muted shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+        <Textarea
+          ref={textareaRef}
+          placeholder="Send a message..."
+          value={input}
+          onChange={handleInput}
+          className={cn(
+            "min-h-10 max-h-[45dvh] resize-none overflow-y-auto rounded-none border-0 !text-base shadow-none focus-visible:ring-0 dark:bg-transparent",
+            className,
+          )}
+          rows={3}
+          autoFocus
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
 
-            if (isLoading) {
-              toast.error("Please wait for the model to finish its response!");
-            } else {
-              submitForm();
+              if (isLoading) {
+                toast.error("Please wait for the model to finish its response!");
+              } else {
+                submitForm();
+              }
             }
-          }
-        }}
-      />
+          }}
+        />
+        <div className="flex items-center justify-between gap-2 px-1.5 pb-1">
+          {courseSelector}
 
-      {isLoading ? (
-        <Button
-          className="rounded-full p-1.5 h-fit absolute bottom-1 right-2 m-0.5 border dark:border-zinc-600"
-          onClick={(event) => {
-            event.preventDefault();
-            stop();
-            // setMessages((messages) => sanitizeUIMessages(messages));
-            setMessages(messages);
-          }}
-        >
-          <StopIcon size={14} />
-        </Button>
-      ) : (
-        <Button
-          className="rounded-full p-1.5 h-fit absolute bottom-1 right-2 m-0.5 border dark:border-zinc-600"
-          onClick={(event) => {
-            event.preventDefault();
-            submitForm();
-          }}
-          disabled={input.length === 0}
-        >
-          <ArrowUpIcon size={14} />
-        </Button>
-      )}
+          {isLoading ? (
+            <Button
+              className="size-8 shrink-0 rounded-full p-1.5 border dark:border-zinc-600"
+              onClick={(event) => {
+                event.preventDefault();
+                stop();
+                // setMessages((messages) => sanitizeUIMessages(messages));
+                setMessages(messages);
+              }}
+            >
+              <StopIcon size={14} />
+            </Button>
+          ) : (
+            <Button
+              className="size-8 shrink-0 rounded-full p-1.5 border dark:border-zinc-600"
+              onClick={(event) => {
+                event.preventDefault();
+                submitForm();
+              }}
+              disabled={input.length === 0}
+            >
+              <ArrowUpIcon size={14} />
+            </Button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

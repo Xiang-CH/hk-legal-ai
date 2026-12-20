@@ -1,11 +1,15 @@
+import { enabledCourses } from "@/lib/course-store";
 import { Chat } from "@/components/chat";
 
 export const dynamic = "force-dynamic";
 
-export default function Page() {
+export default async function Page() {
   return (
     <Chat
-      defaultAgenticSearchEnabled={process.env.AGENTIC_SEARCH_ENABLED === "true"}
+      courses={await enabledCourses()}
+      defaultAgenticSearchEnabled={
+        process.env.AGENTIC_SEARCH_ENABLED === "true"
+      }
     />
   );
 }

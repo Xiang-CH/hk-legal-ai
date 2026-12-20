@@ -9,7 +9,8 @@ import { useDevMode } from "@/hooks/use-dev-mode";
 import { useConversations } from "@/hooks/use-conversations";
 import { useChat } from '@ai-sdk/react'
 import { lastAssistantMessageIsCompleteWithToolCalls } from 'ai'
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PanelLeftOpen, Plus } from "lucide-react";
 import { useLocalStorage } from "usehooks-ts";
@@ -21,13 +22,71 @@ import { Button } from "./ui/button";
 import { Textarea } from "./ui/textarea";
 import { chatDataSchemas, type MyUIMessage } from "@/lib/types";
 import { createChatTransport } from "@/lib/chat-transport";
+import { CourseDialog, CourseSelect } from "./course-picker";
+import { loadCourse, sessionForSwitch, saveCourse, sessionCourse } from "@/lib/course-preference";
+import { applyCourseInstructions, courseChatApi, type CourseScope, type CourseCode } from "@/lib/course";
 import { searchPrompt } from "@/lib/prompts";
 import { SYSTEM_PROMPT_MAX_CHARS } from "@/lib/chat-settings";
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch";
 
-export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnabled: boolean }) {
-  const chatId = "001";
+export function Chat({ courses, defaultAgenticSearchEnabled }: { courses: CourseScope[]; defaultAgenticSearchEnabled: boolean }) {
+  const [preference, setPreference] = useState<CourseCode | null | undefined>(undefined);
+
+  useEffect(() => {
+    setPreference(loadCourse(courses));
+  }, [courses]);
+
+  const requestedId = useSearchParams().get("sessionId");
+  const owner = useMemo(() => sessionCourse(requestedId, courses), [requestedId, courses]);
+
+  function selectCourse(next: CourseCode) {
+    // Set the fallback before Next processes a bare URL when storage is full.
+    setPreference(next);
+    if (preference || owner) {
+      const url = new URL(window.location.href);
+      const id = sessionForSwitch(next);
+      if (id) url.searchParams.set("sessionId", id);
+      else url.searchParams.delete("sessionId");
+      window.history.pushState(null, "", url);
+    }
+    try {
+      saveCourse(next);
+    } catch {
+      toast.warning("Your course selection could not be saved on this device.");
+    }
+  }
+
+  if (preference === undefined) return null;
+  if (!courses.length) return <p className="m-auto">No courses are available. Please contact your instructor.</p>;
+  const scope = courses.find(c => c.code === (owner ?? preference));
+  if (!scope) return <CourseDialog courses={courses} onSelect={selectCourse} />;
+
+  const course = scope.code;
+  // Recreate the transport and conversation state together when the course changes.
+  return (
+    <CourseChat
+      key={course}
+      courses={courses}
+      scope={scope}
+      onSelect={selectCourse}
+      defaultAgenticSearchEnabled={defaultAgenticSearchEnabled}
+    />
+  );
+}
+
+function CourseChat({
+  defaultAgenticSearchEnabled,
+  scope,
+  courses,
+  onSelect,
+}: {
+  defaultAgenticSearchEnabled: boolean;
+  scope: CourseScope;
+  courses: CourseScope[];
+  onSelect: (course: CourseCode) => void;
+}) {
+  const course = scope.code;
   const {
     conversations,
     activeId,
@@ -37,7 +96,10 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
     selectConversation,
     deleteConversation,
     touchConversation,
-  } = useConversations();
+  } = useConversations(course);
+
+  const builtInPrompt = applyCourseInstructions(searchPrompt, scope) ?? searchPrompt;
+  const promptStorageKey = course === "cle" ? "clic-chat:system-prompt" : `clic-chat:${course}:system-prompt`;
   // The conversation id doubles as the backend session id, so a resumed
   // conversation continues the same server-side trace.
   const sessionId = activeId ?? "pending";
@@ -48,7 +110,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
   // Dev-panel override of the model's system prompt. Persisted so it survives
   // reloads; only sent when it differs from the built-in default, so prompt
   // changes shipped in a deploy still take effect until the user edits it here.
-  const [systemPrompt, setSystemPrompt] = useLocalStorage("clic-chat:system-prompt", searchPrompt);
+  const [systemPrompt, setSystemPrompt] = useLocalStorage(promptStorageKey, builtInPrompt);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   // Collapse the history sidebar on small screens (and keep it in sync on
   // rotation/resize). A mount effect keeps the first client render identical
@@ -66,7 +128,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
   const { isDevMode } = useDevMode();
 
   const judgmentSearchDebug = useRef(false);
-  const [transport] = useState(() => createChatTransport(() => judgmentSearchDebug.current));
+  const [transport] = useState(() => createChatTransport(() => judgmentSearchDebug.current, courseChatApi(course)));
   useEffect(() => {
     const previous: unknown = Reflect.get(window, "debug");
     const commands = {
@@ -107,7 +169,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
     sessionId,
     agenticSearchEnabled,
     ...(systemPrompt.trim() &&
-    systemPrompt !== searchPrompt &&
+    systemPrompt !== builtInPrompt &&
     systemPrompt.length <= SYSTEM_PROMPT_MAX_CHARS
       ? { systemPrompt }
       : {}),
@@ -171,7 +233,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
     messageRefs.current.clear();
     // The input draft is owned by MultimodalInput (per-conversation key);
     // clearing here would wipe the restored draft (parent effects run last).
-    const stored = loadMessages(activeId);
+    const stored = loadMessages(activeId, course);
     baselineCount.current = stored.length;
     // Keep in-flight messages only on the first hydration after mount; later
     // switches always load the selected conversation, even when empty.
@@ -181,7 +243,7 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
     // messages in this commit still belongs to the previous conversation.
     skipPersist.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationsLoaded, activeId, setMessages]);
+  }, [conversationsLoaded, activeId, setMessages, course]);
 
   // Persist messages to the browser store; refresh title/recency only when
   // the thread actually grew (a new message was submitted in it).
@@ -192,12 +254,12 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
       skipPersist.current = false;
       return;
     }
-    saveMessages(activeId, messages);
+    saveMessages(activeId, messages, course);
     if (messages.length > baselineCount.current) {
       baselineCount.current = messages.length;
       touchConversation(activeId, deriveTitle(messages));
     }
-  }, [messages, activeId, conversationsLoaded, touchConversation]);
+  }, [messages, activeId, conversationsLoaded, touchConversation, course]);
 
   const handleNewConversation = () => {
     if (isBusy) stop();
@@ -341,8 +403,8 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
                 variant="outline"
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => setSystemPrompt(searchPrompt)}
-                disabled={systemPrompt === searchPrompt}
+                onClick={() => setSystemPrompt(builtInPrompt)}
+                disabled={systemPrompt === builtInPrompt}
               >
                 Reset
               </Button>
@@ -465,7 +527,8 @@ export function Chat({ defaultAgenticSearchEnabled }: { defaultAgenticSearchEnab
 
         <form className="flex shrink-0 mx-auto px-4 bg-background pb-[max(0.25rem,env(safe-area-inset-bottom))] md:pb-6 gap-2 w-full max-w-3xl">
           <MultimodalInput
-            chatId={chatId}
+            courseSelector={<CourseSelect courses={courses} course={course} onSelect={onSelect} disabled={isBusy} />}
+            course={scope}
             draftId={activeId ?? undefined}
             input={input}
             setInput={setInput}

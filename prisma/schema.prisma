@@ -138,6 +138,7 @@ model Judgment {
   legislationReferences          JudgmentLegislationReference[]
   managedLegislationLinks JudgmentManagedLegislationLink[]
   fulltextChunks                 JudgmentFulltextChunk[]
+  courseMemberships              CourseJudgment[]
 }
 
 model ParallelCitations {
@@ -498,4 +499,31 @@ model ContentAdminLoginLimit {
   resetAt DateTime @map("reset_at") @db.Timestamptz(6)
 
   @@map("content_admin_login_limits")
+}
+
+// Prescribed judgment list for a course-scoped chat, such as Civil Procedure.
+// The unrestricted CLE chat does not read this table. An empty list matches no judgments.
+model CourseJudgment {
+  id             BigInt   @id @default(autoincrement())
+  courseCode     String   @map("course_code")
+  judgmentId     Int      @map("judgment_id")
+  sourceCitation String   @map("source_citation") @db.Text
+  matchedBy      String   @map("matched_by")
+  sourceRow      Int      @map("source_row")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  judgment       Judgment @relation(fields: [judgmentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([courseCode, judgmentId])
+  @@index([courseCode])
+  @@map("course_judgments")
+}
+
+model Course {
+  code          String  @id
+  label         String
+  restrictCases Boolean @map("restrict_cases")
+  enabled       Boolean @default(false)
+  version       Int     @default(1)
+
+  @@map("courses")
 }

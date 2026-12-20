@@ -10,6 +10,7 @@ export const routes = {
   home: APP_BASE_PATH,
   chat: `${APP_BASE_PATH}/c`,
   apiChat: `${APP_BASE_PATH}/api/chat`,
+  apiChatCp: `${APP_BASE_PATH}/api/chat/cp`,
   apiClicSearch: `${APP_BASE_PATH}/api/clic/search`,
 } as const;
 
